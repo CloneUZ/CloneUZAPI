@@ -42,7 +42,7 @@ public class RouteService:IRouteService
         };;
     }
     
-    public async Task<List<OperationRouteDTO>> GetFromTo(int From , int To,uint? FullTimeLimit,List<string>? StartLimits)
+    public async Task<List<OperationRouteDTO>> GetFromTo(int From , int To,uint? FullTimeLimit,IReadOnlyList<string>? StartLimits)
         {
             List<OperationRouteDTO> Opers = new List<OperationRouteDTO>();
             

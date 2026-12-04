@@ -1,19 +1,19 @@
 namespace DTOs.Requests;
 
-public class FindTicket
+public sealed record FindTicket
 {
-    public int From { get; set; }
-    public int To { get; set; }
+    public required int From { get; init; }
+    public required int To { get; init; }
     
-    public DateOnly Date { get; set; }
+    public required DateOnly Date { get; init; }
     
-    public int TransfersCount { get; set; }
+    public required int TransfersCount { get; init; }
     
-    public List<string>? TimeStartLimits { get; set; }
-    public uint? FullRouteTimeLimit { get; set; }
+    public IReadOnlyList<string>? TimeStartLimits { get; init; }
+    public uint? FullRouteTimeLimit { get; init; }
     
-    public List<string>? TrainsType { get; set; }
+    public IReadOnlyList<string>? TrainsType { get; init; }
     
-    public uint PriceFrom { get; set; }
-    public uint PriceTo { get; set; }
+    public required uint PriceFrom { get; init; }
+    public required uint PriceTo { get; init; }
 }

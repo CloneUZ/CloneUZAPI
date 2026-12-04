@@ -2,27 +2,28 @@ using CloneUZ.Domain.DTOs;
 
 namespace DTOs.Responses;
 
-public class TicketsAnswer
+public sealed record TicketsAnswer
 {
-    public List<Guid> RoutesIds { get; set; }
-    public Guid TrainId { get; set; }
+    public required Guid CustomTicketId { get; init; }
+    public IReadOnlyList<Guid> RoutesIds { get; init; }
+    public IReadOnlyList<Guid> TrainsId { get; init; }
     
-    public List<RouteDTO> RoutesOrigin { get; set; }
-    public List<RouteStationDTO>? StationsTransfer { get; set; }
-    public List<RouteDTO> RoutesClientOrder { get; set; }
+    public IReadOnlyList<RouteDTO> RoutesOrigin { get; init; }
+    public IReadOnlyList<RouteStationDTO>? StationsTransfer { get; init; }
+    public IReadOnlyList<RouteDTO> RoutesClientOrder { get; init; }
     
-    public int Number { get; set; }
-    public string Type  { get; set; } 
+    public int Number { get; init; }
+    public string Type  { get; init; } 
     
-    public string StationFromName { get; set; }
-    public string StationToName { get; set; }
+    public string StationFromName { get; init; }
+    public string StationToName { get; init; }
     
-    public DateOnly StartedDate { get; set; }
-    public DateOnly EndedDate { get; set; }
+    public DateOnly StartedDate { get; init; }
+    public DateOnly EndedDate { get; init; }
     
-    public TimeOnly StartedTime { get; set; }
-    public TimeOnly EndedTime { get; set; }
+    public TimeOnly StartedTime { get; init; }
+    public TimeOnly EndedTime { get; init; }
     
-    public TimeSpan FullRouteTime  { get; set; }
-    public double Price { get; set; }
+    public TimeSpan FullRouteTime  { get; init; }
+    public double Price { get; init; }
 }

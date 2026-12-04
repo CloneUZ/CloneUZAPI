@@ -5,5 +5,5 @@ namespace CloneUZ.BLL.Interfaces;
 
 public interface IRouteService
 {
-    public Task<List<OperationRouteDTO>> GetFromTo(int From, int To, uint? FullTimeLimit, List<string>? StartLimits);
+    public Task<List<OperationRouteDTO>> GetFromTo(int From, int To, uint? FullTimeLimit, IReadOnlyList<string>? StartLimits);
 }
