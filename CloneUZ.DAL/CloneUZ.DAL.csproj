@@ -21,7 +21,6 @@
 
   <ItemGroup>
     <ProjectReference Include="..\CloneUZ.Domain\CloneUZ.Domain.csproj" />
-    <ProjectReference Include="..\Models\Models.csproj" />
   </ItemGroup>
 
 </Project>
