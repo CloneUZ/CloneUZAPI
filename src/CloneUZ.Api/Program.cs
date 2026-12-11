@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json.Serialization;
 using System.Threading.RateLimiting;
 using CloneUZ.Api.Data;
+using CloneUZ.Api.Data.Migrations;
 using CloneUZ.Api.Infrastructure;
 using CloneUZ.Api.Realtime;
 using CloneUZ.Api.Services;
@@ -26,12 +27,21 @@ builder.Services.AddSingleton<IConnectionMultiplexer>(_ =>
 builder.Services.AddSingleton<ISeatLockService, RedisSeatLockService>();
 
 builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddScoped<IRouteRepository, RouteRepository>();
+builder.Services.AddScoped<ITrainRunRepository, TrainRunRepository>();
+
+builder.Services.AddScoped<IRouteService, RouteService>();
+builder.Services.AddScoped<IDatabase>(sp => sp.GetRequiredService<IConnectionMultiplexer>().GetDatabase());
+builder.Services.AddScoped<ICustomTicketsNotifier, CustomTicketsNotifier>();
+builder.Services.AddScoped<ITicketDraftLockService,TicketDraftLockService>();
+builder.Services.AddScoped<ITrainRunService,TrainRunService>();
 builder.Services.AddScoped<ISeatRepository, SeatRepository>();
 builder.Services.AddScoped<ISeatMapService, SeatMapService>();
 builder.Services.AddScoped<IHoldService, HoldService>();
 builder.Services.AddScoped<IReleaseService, ReleaseService>();
 builder.Services.AddScoped<IAuthService, AuthService>();
 builder.Services.AddScoped<IAdminService, AdminService>();
+
 
 builder.Services.AddSignalR()
     .AddJsonProtocol(o => o.PayloadSerializerOptions.Converters.Add(new JsonStringEnumConverter()))
@@ -114,6 +124,7 @@ if (app.Environment.IsDevelopment())
     using var scope = app.Services.CreateScope();
     await scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.MigrateAsync();
     await DevDataSeeder.SeedAsync(scope.ServiceProvider.GetRequiredService<AppDbContext>());
+    await DevTicketDataSeeder.SeedAsync(scope.ServiceProvider.GetRequiredService<AppDbContext>());
     var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
     if (!await db.Users.AnyAsync(u => u.Role == CloneUZ.Api.Domain.UserRole.Admin))
     {
@@ -140,5 +151,6 @@ app.UseRateLimiter();
 app.UseStaticFiles();
 app.MapControllers();
 app.MapHub<SeatMapHub>(SeatMapHub.Path);
+app.MapHub<CustomTicketsHub>(CustomTicketsHub.Path);
 
 await app.RunAsync();

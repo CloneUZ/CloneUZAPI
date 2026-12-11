@@ -22,6 +22,52 @@ namespace CloneUZ.Api.Data.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("CloneUZ.Api.Domain.Route", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("Routes");
+                });
+
+            modelBuilder.Entity("CloneUZ.Api.Domain.RouteStation", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<TimeOnly>("ArrivalTime")
+                        .HasColumnType("time without time zone");
+
+                    b.Property<TimeOnly>("DepartTime")
+                        .HasColumnType("time without time zone");
+
+                    b.Property<Guid>("RoutesId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("StationCode")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("StationOrder")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("RoutesId");
+
+                    b.HasIndex("StationCode");
+
+                    b.ToTable("RouteStations");
+                });
+
             modelBuilder.Entity("CloneUZ.Api.Domain.Seat", b =>
                 {
                     b.Property<int>("Id")
@@ -62,6 +108,88 @@ namespace CloneUZ.Api.Data.Migrations
                         .IsUnique();
 
                     b.ToTable("Seats");
+                });
+
+            modelBuilder.Entity("CloneUZ.Api.Domain.Station", b =>
+                {
+                    b.Property<int>("Code")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("City")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
+                    b.Property<double>("Latitude")
+                        .HasColumnType("double precision");
+
+                    b.Property<double>("Longitude")
+                        .HasColumnType("double precision");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
+                    b.HasKey("Code");
+
+                    b.ToTable("Stations");
+                });
+
+            modelBuilder.Entity("CloneUZ.Api.Domain.Train", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<double>("AvgSpeed")
+                        .HasColumnType("double precision");
+
+                    b.Property<double>("MoneyPerMeter")
+                        .HasColumnType("double precision");
+
+                    b.Property<int>("Number")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Type")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("Trains");
+                });
+
+            modelBuilder.Entity("CloneUZ.Api.Domain.TrainRun", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateOnly>("Date")
+                        .HasColumnType("date");
+
+                    b.Property<int>("DelayMinuts")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("RouteId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("TrainId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("RouteId");
+
+                    b.HasIndex("TrainId");
+
+                    b.ToTable("TrainRuns");
                 });
 
             modelBuilder.Entity("CloneUZ.Api.Domain.TripWagon", b =>
@@ -135,6 +263,61 @@ namespace CloneUZ.Api.Data.Migrations
                         .IsUnique();
 
                     b.ToTable("Users");
+                });
+
+            modelBuilder.Entity("CloneUZ.Api.Domain.RouteStation", b =>
+                {
+                    b.HasOne("CloneUZ.Api.Domain.Route", "Routes")
+                        .WithMany("Sations")
+                        .HasForeignKey("RoutesId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("CloneUZ.Api.Domain.Station", "Station")
+                        .WithMany("RouteStations")
+                        .HasForeignKey("StationCode")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Routes");
+
+                    b.Navigation("Station");
+                });
+
+            modelBuilder.Entity("CloneUZ.Api.Domain.TrainRun", b =>
+                {
+                    b.HasOne("CloneUZ.Api.Domain.Route", "Route")
+                        .WithMany("TrainRun")
+                        .HasForeignKey("RouteId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("CloneUZ.Api.Domain.Train", "Train")
+                        .WithMany("TrainsRun")
+                        .HasForeignKey("TrainId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Route");
+
+                    b.Navigation("Train");
+                });
+
+            modelBuilder.Entity("CloneUZ.Api.Domain.Route", b =>
+                {
+                    b.Navigation("Sations");
+
+                    b.Navigation("TrainRun");
+                });
+
+            modelBuilder.Entity("CloneUZ.Api.Domain.Station", b =>
+                {
+                    b.Navigation("RouteStations");
+                });
+
+            modelBuilder.Entity("CloneUZ.Api.Domain.Train", b =>
+                {
+                    b.Navigation("TrainsRun");
                 });
 #pragma warning restore 612, 618
         }
