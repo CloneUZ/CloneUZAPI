@@ -1,9 +1,11 @@
 ﻿using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
+using System.Security.Cryptography;
 using System.Text;
 using CloneUZ.Api.Contracts.Auth;
 using CloneUZ.Api.Data;
 using CloneUZ.Api.Domain;
+using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
@@ -14,6 +16,8 @@ public interface IAuthService
 {
     Task<(AuthResponse? Response, IReadOnlyList<string> Errors, int StatusCode)> RegisterAsync(RegisterRequest request, CancellationToken ct);
     Task<(AuthResponse? Response, IReadOnlyList<string> Errors, int StatusCode)> LoginAsync(LoginRequest request, CancellationToken ct);
+    Task<(AuthResponse? Response, IReadOnlyList<string> Errors, int StatusCode)> RefreshAsync(string? rawRefreshToken, CancellationToken ct);
+    Task LogoutAsync(string? rawRefreshToken, Guid? userId, bool allDevices, CancellationToken ct);
 }
 
 public sealed class AuthService(
@@ -21,6 +25,9 @@ public sealed class AuthService(
     IOptions<JwtOptions> jwtOptions,
     TimeProvider timeProvider) : IAuthService
 {
+    private const int DefaultRefreshDays = 7;
+    private const int RememberMeRefreshDays = 30;
+
     private readonly JwtOptions _jwt = jwtOptions.Value;
 
     public async Task<(AuthResponse? Response, IReadOnlyList<string> Errors, int StatusCode)> RegisterAsync(
@@ -36,6 +43,7 @@ public sealed class AuthService(
         if (exists)
             return (null, ["Користувач із такою поштою вже зареєстрований."], StatusCodes.Status409Conflict);
 
+        var now = timeProvider.GetUtcNow().UtcDateTime;
         var user = new User
         {
             Id = Guid.NewGuid(),
@@ -48,13 +56,18 @@ public sealed class AuthService(
             BirthDate = request.BirthDate,
             Citizenship = request.Citizenship?.Trim(),
             DocumentNumber = request.DocumentNumber?.Trim(),
-            CreatedAtUtc = timeProvider.GetUtcNow().UtcDateTime
+            CreatedAtUtc = now
         };
 
         db.Users.Add(user);
+
+        var refreshLifetime = TimeSpan.FromDays(DefaultRefreshDays);
+        var (rawRefreshToken, refreshEntity) = CreateRefreshTokenEntity(user.Id, now, refreshLifetime);
+        db.RefreshTokens.Add(refreshEntity);
+
         await db.SaveChangesAsync(ct);
 
-        return (GenerateTokenResponse(user), [], StatusCodes.Status201Created);
+        return (GenerateTokenResponse(user, rawRefreshToken, refreshEntity.ExpiresAtUtc), [], StatusCodes.Status201Created);
     }
 
     public async Task<(AuthResponse? Response, IReadOnlyList<string> Errors, int StatusCode)> LoginAsync(
@@ -73,10 +86,150 @@ public sealed class AuthService(
         if (user.IsBanned)
             return (null, [$"Акаунт заблоковано. Причина: {user.BanReason ?? "не вказана"}"], StatusCodes.Status403Forbidden);
 
-        return (GenerateTokenResponse(user), [], StatusCodes.Status200OK);
+        var now = timeProvider.GetUtcNow().UtcDateTime;
+        var refreshLifetime = TimeSpan.FromDays(request.RememberMe ? RememberMeRefreshDays : DefaultRefreshDays);
+        var (rawRefreshToken, refreshEntity) = CreateRefreshTokenEntity(user.Id, now, refreshLifetime);
+        db.RefreshTokens.Add(refreshEntity);
+
+        await db.SaveChangesAsync(ct);
+
+        return (GenerateTokenResponse(user, rawRefreshToken, refreshEntity.ExpiresAtUtc), [], StatusCodes.Status200OK);
     }
 
-    private AuthResponse GenerateTokenResponse(User user)
+    public async Task<(AuthResponse? Response, IReadOnlyList<string> Errors, int StatusCode)> RefreshAsync(
+        string? rawRefreshToken, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(rawRefreshToken))
+            return (null, ["Refresh-токен відсутній."], StatusCodes.Status401Unauthorized);
+
+        var now = timeProvider.GetUtcNow().UtcDateTime;
+        var tokenHash = HashToken(rawRefreshToken.Trim());
+
+        var storedToken = await db.RefreshTokens
+            .Include(rt => rt.User)
+            .FirstOrDefaultAsync(rt => rt.TokenHash == tokenHash, ct);
+
+        if (storedToken is null)
+            return (null, ["Недійсний refresh-токен."], StatusCodes.Status401Unauthorized);
+        
+        if (storedToken.RevokedAtUtc is not null)
+        {
+            var activeUserTokens = await db.RefreshTokens
+                .Where(rt => rt.UserId == storedToken.UserId && rt.RevokedAtUtc == null)
+                .ToListAsync(ct);
+
+            foreach (var active in activeUserTokens)
+            {
+                active.RevokedAtUtc = now;
+                active.RevokedReason = "Виявлено повторне використання відкликаного токена";
+            }
+
+            await db.SaveChangesAsync(ct);
+            return (null, ["Refresh-токен уже був використаний або відкликаний. Усі сесії завершено."], StatusCodes.Status401Unauthorized);
+        }
+
+        if (storedToken.ExpiresAtUtc <= now)
+            return (null, ["Термін дії refresh-токена вичерпано. Увійдіть повторно."], StatusCodes.Status401Unauthorized);
+
+        var user = storedToken.User;
+        if (user is null || user.IsBanned)
+        {
+            storedToken.RevokedAtUtc = now;
+            storedToken.RevokedReason = "Акаунт заблоковано або видалено";
+            await db.SaveChangesAsync(ct);
+            return (null, [$"Акаунт заблоковано. Причина: {user?.BanReason ?? "не вказана"}"], StatusCodes.Status403Forbidden);
+        }
+        
+        var lifetime = storedToken.ExpiresAtUtc - storedToken.CreatedAtUtc;
+        if (lifetime <= TimeSpan.Zero)
+            lifetime = TimeSpan.FromDays(DefaultRefreshDays);
+
+        var (newRawToken, newTokenEntity) = CreateRefreshTokenEntity(user.Id, now, lifetime);
+
+        storedToken.RevokedAtUtc = now;
+        storedToken.RevokedReason = "Rotated";
+        storedToken.ReplacedByTokenHash = newTokenEntity.TokenHash;
+
+        db.RefreshTokens.Add(newTokenEntity);
+        await db.SaveChangesAsync(ct);
+
+        return (GenerateTokenResponse(user, newRawToken, newTokenEntity.ExpiresAtUtc), [], StatusCodes.Status200OK);
+    }
+
+    public async Task LogoutAsync(string? rawRefreshToken, Guid? userId, bool allDevices, CancellationToken ct)
+    {
+        var now = timeProvider.GetUtcNow().UtcDateTime;
+
+        if (allDevices && userId.HasValue)
+        {
+            var tokens = await db.RefreshTokens
+                .Where(rt => rt.UserId == userId.Value && rt.RevokedAtUtc == null)
+                .ToListAsync(ct);
+
+            foreach (var token in tokens)
+            {
+                token.RevokedAtUtc = now;
+                token.RevokedReason = "Logout from all devices";
+            }
+
+            await db.SaveChangesAsync(ct);
+            return;
+        }
+
+        if (!string.IsNullOrWhiteSpace(rawRefreshToken))
+        {
+            var tokenHash = HashToken(rawRefreshToken.Trim());
+            var token = await db.RefreshTokens
+                .FirstOrDefaultAsync(rt => rt.TokenHash == tokenHash && rt.RevokedAtUtc == null, ct);
+
+            if (token is not null)
+            {
+                token.RevokedAtUtc = now;
+                token.RevokedReason = "User logout";
+                await db.SaveChangesAsync(ct);
+            }
+            return;
+        }
+
+        if (userId.HasValue)
+        {
+            var tokens = await db.RefreshTokens
+                .Where(rt => rt.UserId == userId.Value && rt.RevokedAtUtc == null)
+                .ToListAsync(ct);
+
+            foreach (var token in tokens)
+            {
+                token.RevokedAtUtc = now;
+                token.RevokedReason = "User logout";
+            }
+
+            await db.SaveChangesAsync(ct);
+        }
+    }
+
+    private static (string RawToken, RefreshToken Entity) CreateRefreshTokenEntity(
+        Guid userId, DateTime now, TimeSpan lifetime)
+    {
+        var rawToken = WebEncoders.Base64UrlEncode(RandomNumberGenerator.GetBytes(64));
+        var entity = new RefreshToken
+        {
+            Id = Guid.NewGuid(),
+            UserId = userId,
+            TokenHash = HashToken(rawToken),
+            CreatedAtUtc = now,
+            ExpiresAtUtc = now.Add(lifetime)
+        };
+
+        return (rawToken, entity);
+    }
+
+    private static string HashToken(string rawToken)
+    {
+        var bytes = SHA256.HashData(Encoding.UTF8.GetBytes(rawToken));
+        return Convert.ToHexStringLower(bytes);
+    }
+
+    private AuthResponse GenerateTokenResponse(User user, string rawRefreshToken, DateTime refreshExpiresAtUtc)
     {
         var now = timeProvider.GetUtcNow().UtcDateTime;
         var expires = now.AddMinutes(_jwt.ExpiresMinutes);
@@ -110,6 +263,8 @@ public sealed class AuthService(
             Email: user.Email,
             FirstName: user.FirstName,
             LastName: user.LastName,
-            Role: user.Role);
+            Role: user.Role,
+            RefreshToken: rawRefreshToken,
+            RefreshTokenExpiresAtUtc: refreshExpiresAtUtc);
     }
 }
