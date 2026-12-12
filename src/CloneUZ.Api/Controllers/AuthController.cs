@@ -4,6 +4,7 @@ using CloneUZ.Api.Data;
 using CloneUZ.Api.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.EntityFrameworkCore;
 
 namespace CloneUZ.Api.Controllers;
@@ -12,12 +13,17 @@ namespace CloneUZ.Api.Controllers;
 [Route("api/auth")]
 public sealed class AuthController(IAuthService authService, AppDbContext db) : ControllerBase
 {
+    private const string RefreshCookieName = "refreshToken";
+
     [HttpPost("register")]
     public async Task<IActionResult> Register([FromBody] RegisterRequest request, CancellationToken ct)
     {
         var (response, errors, statusCode) = await authService.RegisterAsync(request, ct);
         if (errors.Count > 0)
             return StatusCode(statusCode, new { errors });
+
+        if (response?.RefreshTokenExpiresAtUtc is { } expiresAt)
+            SetRefreshTokenCookie(response.RefreshToken, expiresAt);
 
         return StatusCode(statusCode, response);
     }
@@ -29,14 +35,46 @@ public sealed class AuthController(IAuthService authService, AppDbContext db) : 
         if (errors.Count > 0)
             return StatusCode(statusCode, new { errors });
 
+        if (response?.RefreshTokenExpiresAtUtc is { } expiresAt)
+            SetRefreshTokenCookie(response.RefreshToken, expiresAt);
+
         return Ok(response);
     }
 
-    [Authorize]
-    [HttpPost("logout")]
-    public IActionResult Logout()
+    [AllowAnonymous]
+    [HttpPost("refresh")]
+    public async Task<IActionResult> Refresh(
+        [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] RefreshTokenRequest? request,
+        CancellationToken ct)
     {
-        // JWT є stateless: клієнт (фронтенд) видаляє токен зі свого сховища.
+        var rawToken = Request.Cookies[RefreshCookieName] ?? request?.RefreshToken;
+        var (response, errors, statusCode) = await authService.RefreshAsync(rawToken, ct);
+        if (errors.Count > 0)
+        {
+            ClearRefreshTokenCookie();
+            return StatusCode(statusCode, new { errors });
+        }
+
+        if (response?.RefreshTokenExpiresAtUtc is { } expiresAt)
+            SetRefreshTokenCookie(response.RefreshToken, expiresAt);
+
+        return Ok(response);
+    }
+
+    [AllowAnonymous]
+    [HttpPost("logout")]
+    public async Task<IActionResult> Logout(
+        [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] LogoutRequest? request,
+        CancellationToken ct)
+    {
+        var rawToken = Request.Cookies[RefreshCookieName] ?? request?.RefreshToken;
+        Guid? userId = Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var parsedId)
+            ? parsedId
+            : null;
+
+        await authService.LogoutAsync(rawToken, userId, request?.AllDevices ?? false, ct);
+        ClearRefreshTokenCookie();
+
         return Ok(new { message = "Ви успішно вийшли з системи." });
     }
 
@@ -67,5 +105,28 @@ public sealed class AuthController(IAuthService authService, AppDbContext db) : 
             .FirstOrDefaultAsync(ct);
 
         return user is null ? NotFound() : Ok(user);
+    }
+
+    private void SetRefreshTokenCookie(string refreshToken, DateTime expiresAtUtc)
+    {
+        Response.Cookies.Append(RefreshCookieName, refreshToken, new CookieOptions
+        {
+            HttpOnly = true,
+            Secure = Request.IsHttps,
+            SameSite = SameSiteMode.Lax,
+            Expires = expiresAtUtc,
+            Path = "/api/auth"
+        });
+    }
+
+    private void ClearRefreshTokenCookie()
+    {
+        Response.Cookies.Delete(RefreshCookieName, new CookieOptions
+        {
+            HttpOnly = true,
+            Secure = Request.IsHttps,
+            SameSite = SameSiteMode.Lax,
+            Path = "/api/auth"
+        });
     }
 }

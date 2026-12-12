@@ -8,12 +8,11 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     public DbSet<Seat> Seats => Set<Seat>();
     public DbSet<TripWagon> TripWagons => Set<TripWagon>();
     public DbSet<User> Users => Set<User>();
-    
+    public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
     public DbSet<Payment> Payments => Set<Payment>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
-        
         modelBuilder.Entity<Seat>(seat =>
         {
             seat.HasKey(s => s.Id);
@@ -35,7 +34,21 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             user.Property(u => u.LastName).HasMaxLength(100);
             user.Property(u => u.Email).HasMaxLength(255);
         });
-        
+
+        modelBuilder.Entity<RefreshToken>(rt =>
+        {
+            rt.HasKey(x => x.Id);
+            rt.HasIndex(x => x.TokenHash).IsUnique();
+            rt.HasIndex(x => x.UserId);
+            rt.Property(x => x.TokenHash).HasMaxLength(128);
+            rt.Property(x => x.RevokedReason).HasMaxLength(200);
+            rt.Property(x => x.ReplacedByTokenHash).HasMaxLength(128);
+            rt.HasOne(x => x.User)
+                .WithMany()
+                .HasForeignKey(x => x.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
         modelBuilder.Entity<Payment>(payment =>
         {
             payment.HasKey(p => p.Id);

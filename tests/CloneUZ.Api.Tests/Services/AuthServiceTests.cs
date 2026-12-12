@@ -40,7 +40,7 @@ public sealed class AuthServiceTests : IDisposable
     public void Dispose() => _db.Dispose();
 
     [Fact]
-    public async Task RegisterAsync_ValidRequest_CreatesUserWithHashedPasswordAndReturnsToken()
+    public async Task RegisterAsync_ValidRequest_CreatesUserWithHashedPasswordAndReturnsTokens()
     {
         var request = new RegisterRequest(
             FirstName: "  Дмитро ",
@@ -57,10 +57,15 @@ public sealed class AuthServiceTests : IDisposable
         Assert.Equal("Дмитро", response.FirstName);
         Assert.Equal(UserRole.User, response.Role);
         Assert.False(string.IsNullOrWhiteSpace(response.AccessToken));
+        Assert.False(string.IsNullOrWhiteSpace(response.RefreshToken));
+        Assert.Equal(Now.UtcDateTime.AddDays(7), response.RefreshTokenExpiresAtUtc);
 
         var savedUser = await _db.Users.SingleAsync();
         Assert.NotEqual("Password123!", savedUser.PasswordHash);
         Assert.True(BCrypt.Net.BCrypt.Verify("Password123!", savedUser.PasswordHash));
+
+        var savedRefresh = await _db.RefreshTokens.SingleAsync();
+        Assert.NotEqual(response.RefreshToken, savedRefresh.TokenHash);
     }
 
     [Fact]
@@ -104,7 +109,7 @@ public sealed class AuthServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task LoginAsync_ValidCredentials_Returns200AndToken()
+    public async Task LoginAsync_ValidCredentials_Returns200AndTokens()
     {
         _db.Users.Add(new User
         {
@@ -119,7 +124,7 @@ public sealed class AuthServiceTests : IDisposable
         await _db.SaveChangesAsync();
 
         var (response, errors, statusCode) = await _sut.LoginAsync(
-            new LoginRequest(" OLENA@example.com ", "StrongPass1"),
+            new LoginRequest(" OLENA@example.com ", "StrongPass1", RememberMe: true),
             CancellationToken.None);
 
         Assert.Equal(StatusCodes.Status200OK, statusCode);
@@ -127,6 +132,7 @@ public sealed class AuthServiceTests : IDisposable
         Assert.NotNull(response);
         Assert.Equal("olena@example.com", response.Email);
         Assert.Equal(Now.UtcDateTime.AddMinutes(60), response.ExpiresAtUtc);
+        Assert.Equal(Now.UtcDateTime.AddDays(30), response.RefreshTokenExpiresAtUtc);
     }
 
     [Fact]
@@ -175,5 +181,84 @@ public sealed class AuthServiceTests : IDisposable
         Assert.Equal(StatusCodes.Status403Forbidden, statusCode);
         Assert.Null(response);
         Assert.Contains("Спам бронюваннями", errors[0]);
+    }
+
+    [Fact]
+    public async Task RefreshAsync_ValidToken_RotatesTokenAndReturnsNewPair()
+    {
+        var (loginResponse, _, _) = await _sut.RegisterAsync(
+            new RegisterRequest("Тарас", "Шевченко", "taras@example.com", "Password123"),
+            CancellationToken.None);
+
+        _timeProvider.Advance(TimeSpan.FromHours(2));
+
+        var (refreshResponse, errors, statusCode) = await _sut.RefreshAsync(
+            loginResponse!.RefreshToken,
+            CancellationToken.None);
+
+        Assert.Equal(StatusCodes.Status200OK, statusCode);
+        Assert.Empty(errors);
+        Assert.NotNull(refreshResponse);
+        Assert.NotEqual(loginResponse.RefreshToken, refreshResponse.RefreshToken);
+
+        var tokens = await _db.RefreshTokens.OrderBy(t => t.CreatedAtUtc).ToListAsync();
+        Assert.Equal(2, tokens.Count);
+        Assert.NotNull(tokens[0].RevokedAtUtc);
+        Assert.Equal("Rotated", tokens[0].RevokedReason);
+        Assert.Null(tokens[1].RevokedAtUtc);
+    }
+
+    [Fact]
+    public async Task RefreshAsync_ReusedRevokedToken_RevokesAllUserSessionsAndReturns401()
+    {
+        var (registerResponse, _, _) = await _sut.RegisterAsync(
+            new RegisterRequest("Леся", "Українка", "lesya@example.com", "Password123"),
+            CancellationToken.None);
+
+        var stolenOldToken = registerResponse!.RefreshToken;
+
+        // Легітимне оновлення токена
+        var (rotatedResponse, _, _) = await _sut.RefreshAsync(stolenOldToken, CancellationToken.None);
+        Assert.NotNull(rotatedResponse);
+
+        // Повторне використання старого токена -> має відкликати всі сесії
+        var (reuseResponse, errors, statusCode) = await _sut.RefreshAsync(stolenOldToken, CancellationToken.None);
+
+        Assert.Equal(StatusCodes.Status401Unauthorized, statusCode);
+        Assert.Null(reuseResponse);
+        Assert.Single(errors);
+        Assert.All(await _db.RefreshTokens.ToListAsync(), t => Assert.NotNull(t.RevokedAtUtc));
+    }
+
+    [Fact]
+    public async Task RefreshAsync_ExpiredToken_Returns401Unauthorized()
+    {
+        var (registerResponse, _, _) = await _sut.RegisterAsync(
+            new RegisterRequest("Іван", "Франко", "franko@example.com", "Password123"),
+            CancellationToken.None);
+
+        _timeProvider.Advance(TimeSpan.FromDays(8));
+
+        var (refreshResponse, errors, statusCode) = await _sut.RefreshAsync(
+            registerResponse!.RefreshToken,
+            CancellationToken.None);
+
+        Assert.Equal(StatusCodes.Status401Unauthorized, statusCode);
+        Assert.Null(refreshResponse);
+        Assert.Single(errors);
+    }
+
+    [Fact]
+    public async Task LogoutAsync_RevokesTokenInDatabase()
+    {
+        var (registerResponse, _, _) = await _sut.RegisterAsync(
+            new RegisterRequest("Григорій", "Сковорода", "skovoroda@example.com", "Password123"),
+            CancellationToken.None);
+
+        await _sut.LogoutAsync(registerResponse!.RefreshToken, registerResponse.UserId, false, CancellationToken.None);
+
+        var storedToken = await _db.RefreshTokens.SingleAsync();
+        Assert.NotNull(storedToken.RevokedAtUtc);
+        Assert.Equal("User logout", storedToken.RevokedReason);
     }
 }

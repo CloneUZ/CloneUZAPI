@@ -14,7 +14,15 @@ public sealed record RegisterRequest(
 
 public sealed record LoginRequest(
     string Email,
-    string Password);
+    string Password,
+    bool RememberMe = false);
+
+public sealed record RefreshTokenRequest(
+    string? RefreshToken = null);
+
+public sealed record LogoutRequest(
+    string? RefreshToken = null,
+    bool AllDevices = false);
 
 public sealed record AuthResponse(
     string AccessToken,
@@ -23,4 +31,6 @@ public sealed record AuthResponse(
     string Email,
     string FirstName,
     string LastName,
-    UserRole Role);
+    UserRole Role,
+    string RefreshToken = "",
+    DateTime? RefreshTokenExpiresAtUtc = null);
