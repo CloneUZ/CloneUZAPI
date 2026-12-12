@@ -31,6 +31,7 @@ builder.Services.AddScoped<ISeatMapService, SeatMapService>();
 builder.Services.AddScoped<IHoldService, HoldService>();
 builder.Services.AddScoped<IReleaseService, ReleaseService>();
 builder.Services.AddScoped<IAuthService, AuthService>();
+builder.Services.AddScoped<IPaymentService, PaymentService>();
 builder.Services.AddScoped<IAdminService, AdminService>();
 
 builder.Services.AddSignalR()

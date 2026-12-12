@@ -8,9 +8,12 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     public DbSet<Seat> Seats => Set<Seat>();
     public DbSet<TripWagon> TripWagons => Set<TripWagon>();
     public DbSet<User> Users => Set<User>();
+    
+    public DbSet<Payment> Payments => Set<Payment>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
+        
         modelBuilder.Entity<Seat>(seat =>
         {
             seat.HasKey(s => s.Id);
@@ -31,6 +34,19 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             user.Property(u => u.FirstName).HasMaxLength(100);
             user.Property(u => u.LastName).HasMaxLength(100);
             user.Property(u => u.Email).HasMaxLength(255);
+        });
+        
+        modelBuilder.Entity<Payment>(payment =>
+        {
+            payment.HasKey(p => p.Id);
+            payment.HasIndex(p => p.TransactionId).IsUnique();
+            payment.HasIndex(p => p.UserId);
+            payment.Property(p => p.TransactionId).HasMaxLength(64);
+            payment.Property(p => p.RefundTransactionId).HasMaxLength(64);
+            payment.Property(p => p.Currency).HasMaxLength(10);
+            payment.Property(p => p.PaymentMethod).HasMaxLength(32);
+            payment.Property(p => p.MaskedCardNumber).HasMaxLength(32);
+            payment.Property(p => p.Amount).HasPrecision(18, 2);
         });
     }
 }

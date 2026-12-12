@@ -57,6 +57,14 @@ public sealed class Seat
         Status = SeatStatus.Sold;
         ReservedUntil = null;
     }
+    
+    public void Refund(Guid userId)
+    {
+        if (Status != SeatStatus.Sold || ReservedBy != userId)
+            throw new InvalidOperationException($"Seat {SeatNumber} is not sold to this user.");
+
+        Release();
+    }
 
     public bool ReleaseIfExpired(DateTimeOffset now)
     {
