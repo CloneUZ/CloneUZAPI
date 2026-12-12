@@ -22,7 +22,7 @@ public sealed class TrainRunService(IRouteService _routeService,ITrainRunReposit
             if( train.Date != request.Date ) continue;
             if (request.TrainsType != null && request.TrainsType.Count > 0 && request.TrainsType.Contains(train.Train.Type) != true)continue;
             double killometrs = train.Train.AvgSpeed * route.FullDuration.TotalHours;
-            double price = killometrs * train.Train.MoneyPerMeter;
+            double price = killometrs * train.Train.MoneyPerKiloMeter;
             if(request.PriceTo > 0 && price>request.PriceTo || price<request.PriceFrom) continue;
             var ticket = new TicketsAnswer()
             {

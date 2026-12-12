@@ -5,7 +5,7 @@ using Microsoft.AspNetCore.Mvc;
 namespace CloneUZ.Api.Controllers;
 
 [ApiController]
-[Route("[controller]")]
+[Route("api/ticket")]
 public class FindTicketsController:ControllerBase
 {
     private readonly ITrainRunService  _service;
@@ -13,7 +13,7 @@ public class FindTicketsController:ControllerBase
     {
         _service = service;
     }
-    [HttpPost ("/search")]
+    [HttpPost ("search")]
     public async Task<IActionResult> FindTickets( [FromBody] FindTicket request)
     {
         if (request == null) return BadRequest("bad info from client");

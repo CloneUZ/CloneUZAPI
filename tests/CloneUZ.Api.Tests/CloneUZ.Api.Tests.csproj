@@ -24,4 +24,19 @@
     <ProjectReference Include="..\..\src\CloneUZ.Api\CloneUZ.Api.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <None Update="TestData\routes_4.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <None Update="TestData\service_routes_2.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <None Update="TestData\ticket_answer_1.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+    <None Update="TestData\trainsrun_2.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+  </ItemGroup>
+
 </Project>
