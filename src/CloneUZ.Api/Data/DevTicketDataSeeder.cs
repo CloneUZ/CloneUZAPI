@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 
 namespace CloneUZ.Api.Data.Migrations;
 
@@ -6,7 +7,7 @@ public static class DevTicketDataSeeder
 {
     public static async Task SeedAsync(AppDbContext db)
     {
-        const string sql = """
+        const string baseSql = """
             INSERT INTO public."Stations" ("Code", "Name", "City", "Latitude", "Longitude") VALUES
             (2200250, 'Бердичів', 'Бердичів', 49.8931, 28.5997),
             (2200001, 'Київ-Пасажирський', 'Київ', 50.4402, 30.4883),
@@ -31,7 +32,7 @@ public static class DevTicketDataSeeder
             ('dddddddd-dddd-dddd-dddd-dddddddddddd', '092К Київ-Пас — Львів')
             ON CONFLICT ("Id") DO NOTHING;
 
-            INSERT INTO public."Trains" ("Id", "Number", "Type", "AvgSpeed", "MoneyPerMeter") VALUES
+            INSERT INTO public."Trains" ("Id", "Number", "Type", "AvgSpeed", "MoneyPerKiloMeter") VALUES
             ('11111111-aaaa-1111-aaaa-111111111111', 31, 'Нічний експрес', 88.5, 0.0028),
             ('22222222-bbbb-2222-bbbb-222222222222', 28, 'Нічний швидкий', 76, 0.0021),
             ('33333333-cccc-3333-cccc-333333333333', 50, 'Нічний експрес', 84, 0.0025),
@@ -75,8 +76,35 @@ public static class DevTicketDataSeeder
             ('7f7c3dc4-9fa5-4bf5-b179-f9f3f412bb2b', 2200250, 2, '00:10:00', '00:12:00', 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'),
             ('eb5b6883-401d-43f0-b6f6-fe1d901c6489', 2218000, 6, '05:45:00', '06:10:00', 'cccccccc-cccc-cccc-cccc-cccccccccccc')
             ON CONFLICT ("Id") DO NOTHING;
+
+            INSERT INTO public."Trips" ("Id", "TrainId", "FromId", "ToId") VALUES
+            ('f1000001-0000-0000-0000-000000000001', '11111111-aaaa-1111-aaaa-111111111111', '6691dfb3-9dd3-45af-ada7-47b047a3ffd8', 'f59cb35a-f8d5-46f0-8110-a266595ae6f0'),
+            ('f1000002-0000-0000-0000-000000000002', '11111111-aaaa-1111-aaaa-111111111111', 'f59cb35a-f8d5-46f0-8110-a266595ae6f0', '6b63beb7-65ab-463b-b7a9-72b02dc92893'),
+            ('f1000003-0000-0000-0000-000000000003', '11111111-aaaa-1111-aaaa-111111111111', '6b63beb7-65ab-463b-b7a9-72b02dc92893', 'ac56755e-350f-43ef-88f9-24b83f82142f'),
+            ('f1000004-0000-0000-0000-000000000004', '22222222-bbbb-2222-bbbb-222222222222', 'f573c717-4ab4-4ff7-b93b-bd4f219c79d9', '7f7c3dc4-9fa5-4bf5-b179-f9f3f412bb2b'),
+            ('f1000005-0000-0000-0000-000000000005', '22222222-bbbb-2222-bbbb-222222222222', '7f7c3dc4-9fa5-4bf5-b179-f9f3f412bb2b', '13727868-c0e2-4bb1-a68d-60a5481b2453'),
+            ('f1000006-0000-0000-0000-000000000006', '33333333-cccc-3333-cccc-333333333333', 'c708d22c-a9c0-42d7-a0e3-26008420a26f', '1598469d-5fcb-4d9f-bd4b-6a3a9058ec3a'),
+            ('f1000007-0000-0000-0000-000000000007', '44444444-dddd-4444-dddd-444444444444', '44de8388-669d-431d-ad72-c6e2d3459fae', '64ea5d8f-c30b-4797-b182-3e68972857c1')
+            ON CONFLICT ("Id") DO NOTHING;
+
+            INSERT INTO public."TripWagons" ("TripId", "Number", "Type") VALUES
+            ('f1000001-0000-0000-0000-000000000001', 1, 0),
+            ('f1000001-0000-0000-0000-000000000001', 2, 1),
+            ('f1000002-0000-0000-0000-000000000002', 1, 0),
+            ('f1000003-0000-0000-0000-000000000003', 1, 0)
+            ON CONFLICT ("TripId", "Number") DO NOTHING;
             """;
 
-        await db.Database.ExecuteSqlRawAsync(sql);
+        await db.Database.ExecuteSqlRawAsync(baseSql);
+
+        const string offersSql = """
+            INSERT INTO public."AdditionalOffers" ("Id", "OriginOfferId", "Type", "Price", "ChoosedBy", "TripIds") VALUES
+            ('a1000001-0000-0000-0000-000000000001', NULL, 'Чай у дорогу', 35.00, NULL, @emptyTrips),
+            ('a1000002-0000-0000-0000-000000000002', NULL, 'Подорож із твариною', 150.00, NULL, @emptyTrips)
+            ON CONFLICT ("Id") DO NOTHING;
+            """;
+
+        var emptyTripsParam = new NpgsqlParameter("emptyTrips", Array.Empty<Guid>());
+        await db.Database.ExecuteSqlRawAsync(offersSql, emptyTripsParam);
     }
 }

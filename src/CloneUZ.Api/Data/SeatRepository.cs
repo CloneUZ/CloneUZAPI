@@ -18,6 +18,8 @@ public interface ISeatRepository
     Task<int> ReleaseAsync(Guid tripId, int wagonNumber, IReadOnlyCollection<int>? seatNumbers, Guid userId, CancellationToken ct);
 
     Task<int> ReleaseExpiredBatchAsync(DateTimeOffset now, int batchSize, CancellationToken ct);
+
+    Task<List<Seat>> GetReservedSeatsByUserIdTripId(Guid userId,Guid tripId, CancellationToken ct);
 }
 
 public sealed class SeatRepository(AppDbContext db) : ISeatRepository
@@ -90,4 +92,9 @@ public sealed class SeatRepository(AppDbContext db) : ISeatRepository
                 LIMIT {batchSize}
                 FOR UPDATE SKIP LOCKED)
             """, ct);
+
+    public async Task<List<Seat>> GetReservedSeatsByUserIdTripId(Guid userId,Guid tripId, CancellationToken ct)
+    {
+        return await db.Seats.AsNoTracking().Where(s => s.Status == SeatStatus.Reserved && s.ReservedBy == userId&&s.TripId == tripId).ToListAsync(ct);
+    }
 }

@@ -18,4 +18,6 @@ public sealed class User
     public string? DocumentNumber { get; set; }
 
     public DateTime CreatedAtUtc { get; set; }
+
+    public List<Ticket> Tickets { get; set; } = new List<Ticket>();
 }

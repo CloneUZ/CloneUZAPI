@@ -1,4 +1,6 @@
+using System.Text.Json;
 using CloneUZ.Api.Contracts.Common;
+using CloneUZ.Api.Data;
 using CloneUZ.Api.Domain;
 using Route = CloneUZ.Api.Domain.Route;
 
@@ -43,5 +45,52 @@ public static class StationMapper
     {
         return new StationDto(station.City,
             station.Name);
+    }
+}
+
+public static class TicketMapper
+{
+    public static string ToJson(this Ticket ticket)
+    {
+        return JsonSerializer.Serialize(ticket);
+    }
+    public static TicketDto ToDto(this Ticket ticket)
+    {
+        var stations = ticket.TrainRun.Route.Sations.OrderBy(s=>s.StationOrder).ToList();
+        return new TicketDto()
+        {
+            From = ticket.From,
+            To = ticket.To,
+            
+            TrainNumber = ticket.TrainRun.Train.Number,
+            Seats = ticket.SeatNumbers,
+            WagonNumbers = ticket.WagonNumbers,
+            WagonTypes = ticket.WagonsTypes,
+            
+            FirstName = ticket.User.FirstName,
+            LastName = ticket.User.LastName,
+            
+            FromOrigin = stations.First().Station.Name,
+            ToOrigin = stations.Last().Station.Name,
+            
+            StartTime = stations.First().ArrivalTime,
+            EndTime = stations.Last().DepartTime,
+            
+            StartDate = ticket.TrainRun.Date,
+            EndDate = ticket.EndedDate,
+            
+            FullDuration = ticket.FullDuration,
+            
+            ExtraOffers = ticket.AdditionalOffers.Select(o=>o.Type).ToList(),
+            QrTocken = ticket.QrToken ?? string.Empty
+        };
+    }
+}
+
+public static class TicketDtoMapper
+{
+    public static string ToJson(this TicketDto ticket)
+    {
+        return JsonSerializer.Serialize(ticket);
     }
 }

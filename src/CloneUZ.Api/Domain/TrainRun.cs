@@ -11,4 +11,5 @@ public sealed class TrainRun
     
     public Train Train { get; set; } = new Train();
     public Route Route { get; set; } =  new Route();
+    public List<Ticket> Tickets { get; set; } = new List<Ticket>();
 }

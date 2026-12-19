@@ -30,6 +30,12 @@ builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddScoped<IRouteRepository, RouteRepository>();
 builder.Services.AddScoped<ITrainRunRepository, TrainRunRepository>();
 
+builder.Services.AddScoped<ITicketRepository,TicketRepository>();
+builder.Services.AddScoped<IAdditionalOffersRepository, AdditionalOffersRepository>();
+builder.Services.AddScoped<ITripRepository, TripRepository>();
+builder.Services.AddScoped<ITrainRepository, TrainRepository>();
+builder.Services.AddScoped<IOffersService, OffersService>();
+
 builder.Services.AddScoped<IRouteService, RouteService>();
 builder.Services.AddScoped<IDatabase>(sp => sp.GetRequiredService<IConnectionMultiplexer>().GetDatabase());
 builder.Services.AddScoped<ICustomTicketsNotifier, CustomTicketsNotifier>();
@@ -41,6 +47,8 @@ builder.Services.AddScoped<IHoldService, HoldService>();
 builder.Services.AddScoped<IReleaseService, ReleaseService>();
 builder.Services.AddScoped<IAuthService, AuthService>();
 builder.Services.AddScoped<IAdminService, AdminService>();
+builder.Services.AddScoped<ITicketService,TicketService>();
+
 
 
 builder.Services.AddSignalR()
@@ -123,8 +131,8 @@ if (app.Environment.IsDevelopment())
 
     using var scope = app.Services.CreateScope();
     await scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.MigrateAsync();
-    await DevDataSeeder.SeedAsync(scope.ServiceProvider.GetRequiredService<AppDbContext>());
     await DevTicketDataSeeder.SeedAsync(scope.ServiceProvider.GetRequiredService<AppDbContext>());
+    await DevDataSeeder.SeedAsync(scope.ServiceProvider.GetRequiredService<AppDbContext>());
     var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
     if (!await db.Users.AnyAsync(u => u.Role == CloneUZ.Api.Domain.UserRole.Admin))
     {

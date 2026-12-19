@@ -10,4 +10,5 @@ public sealed class TripWagon
     public Guid TripId { get; set; }
     public int Number { get; set; }
     public WagonType Type { get; set; }
+    public Trip Trip { get; set; } = null!;
 }

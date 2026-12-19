@@ -8,7 +8,7 @@ namespace CloneUZ.Api.Data;
 /// </summary>
 public static class DevDataSeeder
 {
-    public static readonly Guid DemoTripId = Guid.Parse("11111111-1111-1111-1111-111111111111");
+    public static readonly Guid DemoTripId = Guid.Parse("f1000001-0000-0000-0000-000000000001");
 
     public static async Task SeedAsync(AppDbContext db)
     {
