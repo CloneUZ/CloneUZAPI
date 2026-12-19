@@ -354,6 +354,139 @@ public sealed class AuthServiceTests : IDisposable
         Assert.Null(response);
         Assert.Single(errors);
     }
+    
+        [Fact]
+    public async Task UpdateProfileAsync_ValidRequest_UpdatesFieldsAndNormalizesWhitespace()
+    {
+        var (registered, _, _) = await _sut.RegisterAsync(
+            new RegisterRequest("Ім'я", "Прізвище", "profile@example.com", "Password123!"),
+            CancellationToken.None);
+
+        var (response, errors, statusCode) = await _sut.UpdateProfileAsync(
+            registered!.UserId,
+            new UpdateProfileRequest(
+                FirstName: "  Олександр ",
+                LastName: " Мельник ",
+                PhoneNumber: " +380501234567 ",
+                BirthDate: new DateOnly(2000, 5, 10),
+                Citizenship: " Україна ",
+                DocumentNumber: "   "),
+            CancellationToken.None);
+
+        Assert.Equal(StatusCodes.Status200OK, statusCode);
+        Assert.Empty(errors);
+        Assert.NotNull(response);
+        Assert.Equal("Олександр", response.FirstName);
+        Assert.Equal("Мельник", response.LastName);
+        Assert.Equal("+380501234567", response.PhoneNumber);
+        Assert.Equal(new DateOnly(2000, 5, 10), response.BirthDate);
+        Assert.Equal("Україна", response.Citizenship);
+        Assert.Null(response.DocumentNumber);
+        Assert.True(response.HasPassword);
+        Assert.False(response.IsGoogleLinked);
+
+        var saved = await _db.Users.FindAsync(registered.UserId);
+        Assert.Equal("Олександр", saved!.FirstName);
+        Assert.Null(saved.DocumentNumber);
+    }
+
+    [Fact]
+    public async Task UpdateProfileAsync_InvalidData_Returns400BadRequest()
+    {
+        var (registered, _, _) = await _sut.RegisterAsync(
+            new RegisterRequest("Іван", "Коваленко", "invalid-prof@example.com", "Password123!"),
+            CancellationToken.None);
+
+        var futureDate = DateOnly.FromDateTime(Now.UtcDateTime).AddDays(1);
+        var (response, errors, statusCode) = await _sut.UpdateProfileAsync(
+            registered!.UserId,
+            new UpdateProfileRequest(" ", "А", "abc", futureDate),
+            CancellationToken.None);
+
+        Assert.Equal(StatusCodes.Status400BadRequest, statusCode);
+        Assert.Null(response);
+        Assert.True(errors.Count >= 4);
+    }
+
+    [Fact]
+    public async Task ChangePasswordAsync_ValidCurrentPassword_UpdatesHashRevokesOldTokensAndReturnsNewPair()
+    {
+        var (registered, _, _) = await _sut.RegisterAsync(
+            new RegisterRequest("Марія", "Литвин", "changepw@example.com", "OldPass123!"),
+            CancellationToken.None);
+
+        var (response, errors, statusCode) = await _sut.ChangePasswordAsync(
+            registered!.UserId,
+            new ChangePasswordRequest("OldPass123!", "NewPass456!"),
+            CancellationToken.None);
+
+        Assert.Equal(StatusCodes.Status200OK, statusCode);
+        Assert.Empty(errors);
+        Assert.NotNull(response);
+        Assert.NotEqual(registered.RefreshToken, response.RefreshToken);
+
+        var saved = await _db.Users.FindAsync(registered.UserId);
+        Assert.True(BCrypt.Net.BCrypt.Verify("NewPass456!", saved!.PasswordHash));
+        Assert.False(BCrypt.Net.BCrypt.Verify("OldPass123!", saved.PasswordHash));
+
+        var tokens = await _db.RefreshTokens.ToListAsync();
+        Assert.Equal(2, tokens.Count);
+        var revoked = Assert.Single(tokens, t => t.RevokedAtUtc != null);
+        Assert.Equal("Password changed", revoked.RevokedReason);
+        Assert.Single(tokens, t => t.RevokedAtUtc == null);
+    }
+
+    [Fact]
+    public async Task ChangePasswordAsync_WrongCurrentPassword_Returns400WithoutChangingHash()
+    {
+        var (registered, _, _) = await _sut.RegisterAsync(
+            new RegisterRequest("Петро", "Гриценко", "wrongpw@example.com", "OldPass123!"),
+            CancellationToken.None);
+
+        var (response, errors, statusCode) = await _sut.ChangePasswordAsync(
+            registered!.UserId,
+            new ChangePasswordRequest("WrongPass!", "NewPass456!"),
+            CancellationToken.None);
+
+        Assert.Equal(StatusCodes.Status400BadRequest, statusCode);
+        Assert.Null(response);
+        Assert.Single(errors);
+
+        var saved = await _db.Users.FindAsync(registered.UserId);
+        Assert.True(BCrypt.Net.BCrypt.Verify("OldPass123!", saved!.PasswordHash));
+    }
+
+    [Fact]
+    public async Task ChangePasswordAsync_GoogleOnlyUser_SetsInitialPasswordWithoutCurrentPassword()
+    {
+        var userId = Guid.NewGuid();
+        _db.Users.Add(new User
+        {
+            Id = userId,
+            FirstName = "Google",
+            LastName = "User",
+            Email = "setpw@example.com",
+            PasswordHash = null,
+            GoogleId = "sub-google-setpw",
+            CreatedAtUtc = Now.UtcDateTime
+        });
+        await _db.SaveChangesAsync();
+
+        var (response, errors, statusCode) = await _sut.ChangePasswordAsync(
+            userId,
+            new ChangePasswordRequest(null, "MyNewPass1!"),
+            CancellationToken.None);
+
+        Assert.Equal(StatusCodes.Status200OK, statusCode);
+        Assert.Empty(errors);
+        Assert.NotNull(response);
+
+        var saved = await _db.Users.FindAsync(userId);
+        Assert.NotNull(saved!.PasswordHash);
+        Assert.True(BCrypt.Net.BCrypt.Verify("MyNewPass1!", saved.PasswordHash));
+        Assert.Equal("sub-google-setpw", saved.GoogleId);
+    }
+
 
     private sealed class FakeGoogleTokenValidator : IGoogleTokenValidator
     {

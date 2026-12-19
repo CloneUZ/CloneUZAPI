@@ -43,6 +43,58 @@ public static partial class AuthValidator
 
         return errors;
     }
+    
+        public static List<string> ValidateUpdateProfile(UpdateProfileRequest request, DateOnly todayUtc)
+    {
+        var errors = new List<string>();
+
+        if (string.IsNullOrWhiteSpace(request.FirstName) || request.FirstName.Trim().Length < 2)
+            errors.Add("Ім'я має містити щонайменше 2 символи.");
+        else if (request.FirstName.Trim().Length > 100)
+            errors.Add("Ім'я не може перевищувати 100 символів.");
+
+        if (string.IsNullOrWhiteSpace(request.LastName) || request.LastName.Trim().Length < 2)
+            errors.Add("Прізвище має містити щонайменше 2 символи.");
+        else if (request.LastName.Trim().Length > 100)
+            errors.Add("Прізвище не може перевищувати 100 символів.");
+
+        if (!string.IsNullOrWhiteSpace(request.PhoneNumber) && !PhoneRegex().IsMatch(request.PhoneNumber.Trim()))
+            errors.Add("Некоректний формат номера телефону.");
+
+        if (request.BirthDate.HasValue && request.BirthDate.Value > todayUtc)
+            errors.Add("Дата народження не може бути в майбутньому.");
+
+        if (request.Citizenship is not null && request.Citizenship.Trim().Length > 100)
+            errors.Add("Поле громадянства не може перевищувати 100 символів.");
+
+        if (request.DocumentNumber is not null && request.DocumentNumber.Trim().Length > 64)
+            errors.Add("Номер документа не може перевищувати 64 символи.");
+
+        return errors;
+    }
+
+    public static List<string> ValidateChangePassword(ChangePasswordRequest request, bool hasExistingPassword)
+    {
+        var errors = new List<string>();
+
+        if (hasExistingPassword && string.IsNullOrWhiteSpace(request.CurrentPassword))
+            errors.Add("Введіть поточний пароль.");
+
+        if (string.IsNullOrWhiteSpace(request.NewPassword) || request.NewPassword.Length < 6)
+            errors.Add("Новий пароль має містити щонайменше 6 символів.");
+        else if (request.NewPassword.Length > 128)
+            errors.Add("Новий пароль не може перевищувати 128 символів.");
+
+        if (hasExistingPassword &&
+            !string.IsNullOrEmpty(request.CurrentPassword) &&
+            request.CurrentPassword == request.NewPassword)
+        {
+            errors.Add("Новий пароль має відрізнятися від поточного.");
+        }
+
+        return errors;
+    }
+
 
     private static bool IsValidEmail(string? email)
     {
