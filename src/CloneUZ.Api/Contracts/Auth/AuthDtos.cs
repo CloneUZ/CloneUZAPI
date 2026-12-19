@@ -38,3 +38,30 @@ public sealed record AuthResponse(
     UserRole Role,
     string RefreshToken = "",
     DateTime? RefreshTokenExpiresAtUtc = null);
+    
+public sealed record UpdateProfileRequest(
+    string FirstName,
+    string LastName,
+    string? PhoneNumber = null,
+    DateOnly? BirthDate = null,
+    string? Citizenship = null,
+    string? DocumentNumber = null);
+
+public sealed record ChangePasswordRequest(
+    string? CurrentPassword,
+    string NewPassword);
+
+public sealed record UserProfileResponse(
+    Guid Id,
+    string FirstName,
+    string LastName,
+    string Email,
+    UserRole Role,
+    bool IsBanned,
+    string? PhoneNumber,
+    DateOnly? BirthDate,
+    string? Citizenship,
+    string? DocumentNumber,
+    DateTime CreatedAtUtc,
+    bool HasPassword,
+    bool IsGoogleLinked);

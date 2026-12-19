@@ -19,6 +19,11 @@ public interface IAuthService
     Task<(AuthResponse? Response, IReadOnlyList<string> Errors, int StatusCode)> GoogleLoginAsync(GoogleLoginRequest request, CancellationToken ct);
     Task<(AuthResponse? Response, IReadOnlyList<string> Errors, int StatusCode)> RefreshAsync(string? rawRefreshToken, CancellationToken ct);
     Task LogoutAsync(string? rawRefreshToken, Guid? userId, bool allDevices, CancellationToken ct);
+    Task<(UserProfileResponse? Response, IReadOnlyList<string> Errors, int StatusCode)> UpdateProfileAsync(
+        Guid userId, UpdateProfileRequest request, CancellationToken ct);
+    Task<(AuthResponse? Response, IReadOnlyList<string> Errors, int StatusCode)> ChangePasswordAsync(
+        Guid userId, ChangePasswordRequest request, CancellationToken ct);
+
 }
 
 public sealed class AuthService(
@@ -64,6 +69,7 @@ public sealed class AuthService(
         db.Users.Add(user);
 
         var refreshLifetime = TimeSpan.FromDays(DefaultRefreshDays);
+        
         var (rawRefreshToken, refreshEntity) = CreateRefreshTokenEntity(user.Id, now, refreshLifetime);
         db.RefreshTokens.Add(refreshEntity);
 
@@ -270,6 +276,93 @@ public sealed class AuthService(
             await db.SaveChangesAsync(ct);
         }
     }
+        public async Task<(UserProfileResponse? Response, IReadOnlyList<string> Errors, int StatusCode)> UpdateProfileAsync(
+        Guid userId, UpdateProfileRequest request, CancellationToken ct)
+    {
+        var user = await db.Users.FirstOrDefaultAsync(u => u.Id == userId, ct);
+        if (user is null)
+            return (null, ["Користувача не знайдено."], StatusCodes.Status404NotFound);
+
+        if (user.IsBanned)
+            return (null, [$"Акаунт заблоковано. Причина: {user.BanReason ?? "не вказана"}"], StatusCodes.Status403Forbidden);
+
+        var todayUtc = DateOnly.FromDateTime(timeProvider.GetUtcNow().UtcDateTime);
+        var validationErrors = AuthValidator.ValidateUpdateProfile(request, todayUtc);
+        if (validationErrors.Count > 0)
+            return (null, validationErrors, StatusCodes.Status400BadRequest);
+
+        user.FirstName = request.FirstName.Trim();
+        user.LastName = request.LastName.Trim();
+        user.PhoneNumber = NormalizeOptional(request.PhoneNumber);
+        user.BirthDate = request.BirthDate;
+        user.Citizenship = NormalizeOptional(request.Citizenship);
+        user.DocumentNumber = NormalizeOptional(request.DocumentNumber);
+
+        await db.SaveChangesAsync(ct);
+
+        return (new UserProfileResponse(
+            Id: user.Id,
+            FirstName: user.FirstName,
+            LastName: user.LastName,
+            Email: user.Email,
+            Role: user.Role,
+            IsBanned: user.IsBanned,
+            PhoneNumber: user.PhoneNumber,
+            BirthDate: user.BirthDate,
+            Citizenship: user.Citizenship,
+            DocumentNumber: user.DocumentNumber,
+            CreatedAtUtc: user.CreatedAtUtc,
+            HasPassword: !string.IsNullOrEmpty(user.PasswordHash),
+            IsGoogleLinked: !string.IsNullOrEmpty(user.GoogleId)),
+            [],
+            StatusCodes.Status200OK);
+    }
+
+    public async Task<(AuthResponse? Response, IReadOnlyList<string> Errors, int StatusCode)> ChangePasswordAsync(
+        Guid userId, ChangePasswordRequest request, CancellationToken ct)
+    {
+        var user = await db.Users.FirstOrDefaultAsync(u => u.Id == userId, ct);
+        if (user is null)
+            return (null, ["Користувача не знайдено."], StatusCodes.Status404NotFound);
+
+        if (user.IsBanned)
+            return (null, [$"Акаунт заблоковано. Причина: {user.BanReason ?? "не вказана"}"], StatusCodes.Status403Forbidden);
+
+        var hasExistingPassword = !string.IsNullOrEmpty(user.PasswordHash);
+        var validationErrors = AuthValidator.ValidateChangePassword(request, hasExistingPassword);
+        if (validationErrors.Count > 0)
+            return (null, validationErrors, StatusCodes.Status400BadRequest);
+
+        if (hasExistingPassword && !BCrypt.Net.BCrypt.Verify(request.CurrentPassword!, user.PasswordHash))
+            return (null, ["Поточний пароль вказано невірно."], StatusCodes.Status400BadRequest);
+
+        var now = timeProvider.GetUtcNow().UtcDateTime;
+        user.PasswordHash = BCrypt.Net.BCrypt.HashPassword(request.NewPassword);
+
+        var activeTokens = await db.RefreshTokens
+            .Where(rt => rt.UserId == user.Id && rt.RevokedAtUtc == null)
+            .ToListAsync(ct);
+
+        foreach (var token in activeTokens)
+        {
+            token.RevokedAtUtc = now;
+            token.RevokedReason = "Password changed";
+        }
+
+        var (newRawRefreshToken, newRefreshEntity) = CreateRefreshTokenEntity(
+            user.Id, now, TimeSpan.FromDays(DefaultRefreshDays));
+        db.RefreshTokens.Add(newRefreshEntity);
+
+        await db.SaveChangesAsync(ct);
+
+        return (GenerateTokenResponse(user, newRawRefreshToken, newRefreshEntity.ExpiresAtUtc),
+            [],
+            StatusCodes.Status200OK);
+    }
+
+    private static string? NormalizeOptional(string? value) =>
+        string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
 
     private static (string RawToken, RefreshToken Entity) CreateRefreshTokenEntity(
         Guid userId, DateTime now, TimeSpan lifetime)

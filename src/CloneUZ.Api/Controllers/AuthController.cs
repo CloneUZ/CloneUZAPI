@@ -100,12 +100,49 @@ public sealed class AuthController(IAuthService authService, AppDbContext db) : 
                 u.BirthDate,
                 u.Citizenship,
                 u.DocumentNumber,
-                u.CreatedAtUtc
+                u.CreatedAtUtc,
+                HasPassword = u.PasswordHash != null,
+                IsGoogleLinked = u.GoogleId != null
+
             })
             .FirstOrDefaultAsync(ct);
 
         return user is null ? NotFound() : Ok(user);
     }
+    
+    [Authorize]
+    [HttpPut("profile")]
+    public async Task<IActionResult> UpdateProfile([FromBody] UpdateProfileRequest request, CancellationToken ct)
+    {
+        var rawId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (!Guid.TryParse(rawId, out var userId))
+            return Unauthorized();
+
+        var (response, errors, statusCode) = await authService.UpdateProfileAsync(userId, request, ct);
+        if (errors.Count > 0)
+            return StatusCode(statusCode, new { errors });
+
+        return Ok(response);
+    }
+
+    [Authorize]
+    [HttpPost("change-password")]
+    public async Task<IActionResult> ChangePassword([FromBody] ChangePasswordRequest request, CancellationToken ct)
+    {
+        var rawId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        if (!Guid.TryParse(rawId, out var userId))
+            return Unauthorized();
+
+        var (response, errors, statusCode) = await authService.ChangePasswordAsync(userId, request, ct);
+        if (errors.Count > 0)
+            return StatusCode(statusCode, new { errors });
+
+        if (response?.RefreshTokenExpiresAtUtc is { } expiresAt)
+            SetRefreshTokenCookie(response.RefreshToken, expiresAt);
+
+        return Ok(response);
+    }
+
     
     [AllowAnonymous]
     [HttpPost("google")]
