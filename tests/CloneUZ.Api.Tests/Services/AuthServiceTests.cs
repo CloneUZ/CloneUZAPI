@@ -15,6 +15,7 @@ public sealed class AuthServiceTests : IDisposable
 
     private readonly AppDbContext _db;
     private readonly FakeTimeProvider _timeProvider;
+    private readonly FakeGoogleTokenValidator _googleValidator;
     private readonly AuthService _sut;
 
     public AuthServiceTests()
@@ -25,6 +26,7 @@ public sealed class AuthServiceTests : IDisposable
 
         _db = new AppDbContext(options);
         _timeProvider = new FakeTimeProvider(Now);
+        _googleValidator = new FakeGoogleTokenValidator();
 
         var jwtOptions = Options.Create(new JwtOptions
         {
@@ -34,7 +36,7 @@ public sealed class AuthServiceTests : IDisposable
             ExpiresMinutes = 60
         });
 
-        _sut = new AuthService(_db, jwtOptions, _timeProvider);
+        _sut = new AuthService(_db, jwtOptions, _timeProvider, _googleValidator);
     }
 
     public void Dispose() => _db.Dispose();
@@ -61,6 +63,7 @@ public sealed class AuthServiceTests : IDisposable
         Assert.Equal(Now.UtcDateTime.AddDays(7), response.RefreshTokenExpiresAtUtc);
 
         var savedUser = await _db.Users.SingleAsync();
+        Assert.NotNull(savedUser.PasswordHash);
         Assert.NotEqual("Password123!", savedUser.PasswordHash);
         Assert.True(BCrypt.Net.BCrypt.Verify("Password123!", savedUser.PasswordHash));
 
@@ -217,11 +220,9 @@ public sealed class AuthServiceTests : IDisposable
 
         var stolenOldToken = registerResponse!.RefreshToken;
 
-        // Легітимне оновлення токена
         var (rotatedResponse, _, _) = await _sut.RefreshAsync(stolenOldToken, CancellationToken.None);
         Assert.NotNull(rotatedResponse);
 
-        // Повторне використання старого токена -> має відкликати всі сесії
         var (reuseResponse, errors, statusCode) = await _sut.RefreshAsync(stolenOldToken, CancellationToken.None);
 
         Assert.Equal(StatusCodes.Status401Unauthorized, statusCode);
@@ -260,5 +261,106 @@ public sealed class AuthServiceTests : IDisposable
         var storedToken = await _db.RefreshTokens.SingleAsync();
         Assert.NotNull(storedToken.RevokedAtUtc);
         Assert.Equal("User logout", storedToken.RevokedReason);
+    }
+
+    [Fact]
+    public async Task GoogleLoginAsync_NewUser_CreatesAccountWithoutPasswordAndReturnsTokens()
+    {
+        _googleValidator.NextResult = (
+            new GoogleUserInfo("google-sub-123", "Olena.Google@Example.COM", "Олена", "Савченко", true),
+            null,
+            StatusCodes.Status200OK);
+
+        var (response, errors, statusCode) = await _sut.GoogleLoginAsync(
+            new GoogleLoginRequest("valid-google-id-token", RememberMe: true),
+            CancellationToken.None);
+
+        Assert.Equal(StatusCodes.Status200OK, statusCode);
+        Assert.Empty(errors);
+        Assert.NotNull(response);
+        Assert.Equal("olena.google@example.com", response.Email);
+        Assert.Equal(Now.UtcDateTime.AddDays(30), response.RefreshTokenExpiresAtUtc);
+
+        var saved = await _db.Users.SingleAsync();
+        Assert.Equal("google-sub-123", saved.GoogleId);
+        Assert.Null(saved.PasswordHash);
+    }
+
+    [Fact]
+    public async Task GoogleLoginAsync_ExistingEmailUser_LinksGoogleIdWithoutDuplicate()
+    {
+        _db.Users.Add(new User
+        {
+            Id = Guid.NewGuid(),
+            FirstName = "Максим",
+            LastName = "Бондар",
+            Email = "max@example.com",
+            PasswordHash = BCrypt.Net.BCrypt.HashPassword("StrongPass1"),
+            CreatedAtUtc = Now.UtcDateTime
+        });
+        await _db.SaveChangesAsync();
+
+        _googleValidator.NextResult = (
+            new GoogleUserInfo("google-sub-999", "max@example.com", "Максим", "Бондар", true),
+            null,
+            StatusCodes.Status200OK);
+
+        var (response, errors, statusCode) = await _sut.GoogleLoginAsync(
+            new GoogleLoginRequest("valid-token"),
+            CancellationToken.None);
+
+        Assert.Equal(StatusCodes.Status200OK, statusCode);
+        Assert.Empty(errors);
+        Assert.NotNull(response);
+
+        var saved = await _db.Users.SingleAsync();
+        Assert.Equal("google-sub-999", saved.GoogleId);
+    }
+
+    [Fact]
+    public async Task GoogleLoginAsync_InvalidToken_Returns401Unauthorized()
+    {
+        _googleValidator.NextResult = (null, "Недійсний або прострочений Google-токен.", StatusCodes.Status401Unauthorized);
+
+        var (response, errors, statusCode) = await _sut.GoogleLoginAsync(
+            new GoogleLoginRequest("bad-token"),
+            CancellationToken.None);
+
+        Assert.Equal(StatusCodes.Status401Unauthorized, statusCode);
+        Assert.Null(response);
+        Assert.Single(errors);
+    }
+
+    [Fact]
+    public async Task LoginAsync_GoogleOnlyUserWithoutPassword_Returns401Unauthorized()
+    {
+        _db.Users.Add(new User
+        {
+            Id = Guid.NewGuid(),
+            FirstName = "Google",
+            LastName = "User",
+            Email = "onlygoogle@example.com",
+            PasswordHash = null,
+            GoogleId = "sub-only-google",
+            CreatedAtUtc = Now.UtcDateTime
+        });
+        await _db.SaveChangesAsync();
+
+        var (response, errors, statusCode) = await _sut.LoginAsync(
+            new LoginRequest("onlygoogle@example.com", "SomePassword123"),
+            CancellationToken.None);
+
+        Assert.Equal(StatusCodes.Status401Unauthorized, statusCode);
+        Assert.Null(response);
+        Assert.Single(errors);
+    }
+
+    private sealed class FakeGoogleTokenValidator : IGoogleTokenValidator
+    {
+        public (GoogleUserInfo? User, string? Error, int StatusCode) NextResult { get; set; } =
+            (null, "Недійсний токен.", StatusCodes.Status401Unauthorized);
+
+        public Task<(GoogleUserInfo? User, string? Error, int StatusCode)> ValidateAsync(string idToken) =>
+            Task.FromResult(NextResult);
     }
 }

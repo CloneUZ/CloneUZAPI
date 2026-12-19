@@ -6,7 +6,11 @@ public sealed class User
     public string FirstName { get; set; } = string.Empty;
     public string LastName { get; set; } = string.Empty;
     public string Email { get; set; } = string.Empty;
-    public string PasswordHash { get; set; } = string.Empty;
+    
+    public string? PasswordHash { get; set; }
+    
+    public string? GoogleId { get; set; }
+    
     public UserRole Role { get; set; } = UserRole.User;
 
     public bool IsBanned { get; set; }

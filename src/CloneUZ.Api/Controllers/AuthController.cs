@@ -106,6 +106,21 @@ public sealed class AuthController(IAuthService authService, AppDbContext db) : 
 
         return user is null ? NotFound() : Ok(user);
     }
+    
+    [AllowAnonymous]
+    [HttpPost("google")]
+    public async Task<IActionResult> GoogleLogin([FromBody] GoogleLoginRequest request, CancellationToken ct)
+    {
+        var (response, errors, statusCode) = await authService.GoogleLoginAsync(request, ct);
+        if (errors.Count > 0)
+            return StatusCode(statusCode, new { errors });
+
+        if (response?.RefreshTokenExpiresAtUtc is { } expiresAt)
+            SetRefreshTokenCookie(response.RefreshToken, expiresAt);
+
+        return Ok(response);
+    }
+
 
     private void SetRefreshTokenCookie(string refreshToken, DateTime expiresAtUtc)
     {
