@@ -1,0 +1,57 @@
+using CloneUZ.Api.Domain;
+using Microsoft.EntityFrameworkCore;
+
+namespace CloneUZ.Api.Data;
+
+/// <summary>
+/// Demo record db
+/// </summary>
+public static class DevDataSeeder
+{
+    public static readonly Guid DemoTripId = Guid.Parse("11111111-1111-1111-1111-111111111111");
+
+    /// <summary>
+    /// Маршрут из трёх участков; проданные места вагона 2 по участкам. В первом купе на весь маршрут свободно только место 1.
+    /// </summary>
+    private static readonly (Guid TripId, int[] SoldSeats)[] DemoRoute =
+    [
+        (Guid.Parse("22222222-2222-2222-2222-222222222222"), [2]),
+        (Guid.Parse("33333333-3333-3333-3333-333333333333"), [2, 3]),
+        (Guid.Parse("44444444-4444-4444-4444-444444444444"), [2, 4]),
+    ];
+
+    public static async Task SeedAsync(AppDbContext db)
+    {
+        await SeedTripAsync(db, DemoTripId, []);
+        foreach (var (tripId, soldSeats) in DemoRoute)
+            await SeedTripAsync(db, tripId, soldSeats);
+    }
+
+    private static async Task SeedTripAsync(AppDbContext db, Guid tripId, int[] soldInWagon2)
+    {
+        if (await db.TripWagons.AnyAsync(w => w.TripId == tripId)) return;
+
+        var wagons = new[]
+        {
+            new TripWagon { TripId = tripId, Number = 1, Type = WagonType.Lux },
+            new TripWagon { TripId = tripId, Number = 2, Type = WagonType.Compartment },
+            new TripWagon { TripId = tripId, Number = 3, Type = WagonType.Platzkart },
+        };
+        db.TripWagons.AddRange(wagons);
+
+        foreach (var wagon in wagons)
+            foreach (var layout in WagonLayouts.For(wagon.Type))
+            {
+                var seat = new Seat(tripId, wagon.Number, layout.Number);
+                if (wagon.Number == 2 && soldInWagon2.Contains(layout.Number))
+                {
+                    var now = DateTimeOffset.UtcNow;
+                    seat.Reserve(Guid.Empty, now, TimeSpan.FromMinutes(1));
+                    seat.Sell(Guid.Empty, now);
+                }
+                db.Seats.Add(seat);
+            }
+
+        await db.SaveChangesAsync();
+    }
+}
