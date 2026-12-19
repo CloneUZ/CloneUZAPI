@@ -1,5 +1,4 @@
 using System.Security.Claims;
-using CloneUZ.Api.Common;
 using CloneUZ.Api.Services;
 using Microsoft.AspNetCore.Mvc;
 
@@ -19,26 +18,6 @@ public sealed class SeatMapController(ISeatMapService seatMapService) : Controll
 
         var seatMap = await seatMapService.GetSeatMapAsync(tripId, wagonNumber, userId, ct);
         return seatMap is null ? NotFound() : Ok(seatMap);
-    }
-
-    /// <summary>
-    /// Места на маршруте клиента из нескольких участков (trip). Место Available, только если свободно на каждом участке.
-    /// Без wagonNumber возвращаются все вагоны, которые едут весь маршрут.
-    /// </summary>
-    [HttpGet("/api/trips/seat-map")]
-    [ProducesResponseType<RouteSeatMapDto>(StatusCodes.Status200OK)]
-    [ProducesResponseType(StatusCodes.Status400BadRequest)]
-    [ProducesResponseType(StatusCodes.Status404NotFound)]
-    public async Task<ActionResult<RouteSeatMapDto>> GetRouteSeatMap(
-        [FromQuery] Guid[] tripIds, [FromQuery] int? wagonNumber, CancellationToken ct)
-    {
-        var userId = Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var id) ? id : (Guid?)null;
-
-        var result = await seatMapService.GetRouteSeatMapAsync(tripIds, wagonNumber, userId, ct);
-        if (result.IsSuccess) return Ok(result.Value);
-
-        var status = result.Error!.Kind == ErrorKind.NotFound ? StatusCodes.Status404NotFound : StatusCodes.Status400BadRequest;
-        return Problem(statusCode: status, title: result.Error.Code, detail: result.Error.Message);
     }
 }
 

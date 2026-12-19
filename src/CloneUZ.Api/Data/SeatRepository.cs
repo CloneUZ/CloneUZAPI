@@ -12,9 +12,6 @@ public interface ISeatRepository
     Task<WagonType?> GetWagonTypeAsync(Guid tripId, int wagonNumber, CancellationToken ct);
     Task<List<Seat>> GetSeatsAsync(Guid tripId, int wagonNumber, CancellationToken ct);
 
-    Task<List<TripWagon>> GetWagonsAsync(IReadOnlyCollection<Guid> tripIds, CancellationToken ct);
-    Task<List<Seat>> GetSeatsAsync(IReadOnlyCollection<Guid> tripIds, IReadOnlyCollection<int> wagonNumbers, CancellationToken ct);
-
     Task<bool> TryReserveAsync(Guid tripId, int wagonNumber, IReadOnlyCollection<int> seatNumbers, Guid userId,
         DateTimeOffset now, DateTimeOffset reservedUntil, CancellationToken ct);
 
@@ -35,18 +32,6 @@ public sealed class SeatRepository(AppDbContext db) : ISeatRepository
         db.Seats
             .AsNoTracking() // AsNoTracking!!
             .Where(s => s.TripId == tripId && s.WagonNumber == wagonNumber)
-            .ToListAsync(ct);
-
-    public Task<List<TripWagon>> GetWagonsAsync(IReadOnlyCollection<Guid> tripIds, CancellationToken ct) =>
-        db.TripWagons
-            .AsNoTracking()
-            .Where(w => tripIds.Contains(w.TripId))
-            .ToListAsync(ct);
-
-    public Task<List<Seat>> GetSeatsAsync(IReadOnlyCollection<Guid> tripIds, IReadOnlyCollection<int> wagonNumbers, CancellationToken ct) =>
-        db.Seats
-            .AsNoTracking()
-            .Where(s => tripIds.Contains(s.TripId) && wagonNumbers.Contains(s.WagonNumber))
             .ToListAsync(ct);
 
     public async Task<bool> TryReserveAsync(Guid tripId, int wagonNumber, IReadOnlyCollection<int> seatNumbers, Guid userId,
