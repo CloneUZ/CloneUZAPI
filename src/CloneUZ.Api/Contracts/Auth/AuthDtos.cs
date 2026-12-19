@@ -17,6 +17,10 @@ public sealed record LoginRequest(
     string Password,
     bool RememberMe = false);
 
+public sealed record GoogleLoginRequest(
+    string IdToken,
+    bool RememberMe = false);
+
 public sealed record RefreshTokenRequest(
     string? RefreshToken = null);
 

@@ -16,6 +16,7 @@ public interface IAuthService
 {
     Task<(AuthResponse? Response, IReadOnlyList<string> Errors, int StatusCode)> RegisterAsync(RegisterRequest request, CancellationToken ct);
     Task<(AuthResponse? Response, IReadOnlyList<string> Errors, int StatusCode)> LoginAsync(LoginRequest request, CancellationToken ct);
+    Task<(AuthResponse? Response, IReadOnlyList<string> Errors, int StatusCode)> GoogleLoginAsync(GoogleLoginRequest request, CancellationToken ct);
     Task<(AuthResponse? Response, IReadOnlyList<string> Errors, int StatusCode)> RefreshAsync(string? rawRefreshToken, CancellationToken ct);
     Task LogoutAsync(string? rawRefreshToken, Guid? userId, bool allDevices, CancellationToken ct);
 }
@@ -23,7 +24,8 @@ public interface IAuthService
 public sealed class AuthService(
     AppDbContext db,
     IOptions<JwtOptions> jwtOptions,
-    TimeProvider timeProvider) : IAuthService
+    TimeProvider timeProvider,
+    IGoogleTokenValidator googleTokenValidator) : IAuthService
 {
     private const int DefaultRefreshDays = 7;
     private const int RememberMeRefreshDays = 30;
@@ -80,13 +82,75 @@ public sealed class AuthService(
         var normalizedEmail = request.Email.Trim().ToLowerInvariant();
         var user = await db.Users.FirstOrDefaultAsync(u => u.Email == normalizedEmail, ct);
 
-        if (user is null || !BCrypt.Net.BCrypt.Verify(request.Password, user.PasswordHash))
+        if (user is null)
+            return (null, ["Невірний email або пароль."], StatusCodes.Status401Unauthorized);
+
+        if (string.IsNullOrEmpty(user.PasswordHash))
+            return (null, ["Цей акаунт створено через Google. Використайте вхід через Google."], StatusCodes.Status401Unauthorized);
+
+        if (!BCrypt.Net.BCrypt.Verify(request.Password, user.PasswordHash))
             return (null, ["Невірний email або пароль."], StatusCodes.Status401Unauthorized);
 
         if (user.IsBanned)
             return (null, [$"Акаунт заблоковано. Причина: {user.BanReason ?? "не вказана"}"], StatusCodes.Status403Forbidden);
 
         var now = timeProvider.GetUtcNow().UtcDateTime;
+        var refreshLifetime = TimeSpan.FromDays(request.RememberMe ? RememberMeRefreshDays : DefaultRefreshDays);
+        var (rawRefreshToken, refreshEntity) = CreateRefreshTokenEntity(user.Id, now, refreshLifetime);
+        db.RefreshTokens.Add(refreshEntity);
+
+        await db.SaveChangesAsync(ct);
+
+        return (GenerateTokenResponse(user, rawRefreshToken, refreshEntity.ExpiresAtUtc), [], StatusCodes.Status200OK);
+    }
+
+    public async Task<(AuthResponse? Response, IReadOnlyList<string> Errors, int StatusCode)> GoogleLoginAsync(
+        GoogleLoginRequest request, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(request.IdToken))
+            return (null, ["Google ID-токен відсутній."], StatusCodes.Status400BadRequest);
+
+        var (googleUser, error, validationStatus) = await googleTokenValidator.ValidateAsync(request.IdToken.Trim());
+        if (googleUser is null)
+            return (null, [error ?? "Недійсний Google-токен."], validationStatus);
+
+        if (!googleUser.EmailVerified)
+            return (null, ["Email у Google-акаунті не підтверджено."], StatusCodes.Status401Unauthorized);
+
+        var normalizedEmail = googleUser.Email.Trim().ToLowerInvariant();
+        var now = timeProvider.GetUtcNow().UtcDateTime;
+
+        var user = await db.Users.FirstOrDefaultAsync(
+            u => u.GoogleId == googleUser.Subject || u.Email == normalizedEmail, ct);
+
+        if (user is not null && user.IsBanned)
+            return (null, [$"Акаунт заблоковано. Причина: {user.BanReason ?? "не вказана"}"], StatusCodes.Status403Forbidden);
+
+        if (user is null)
+        {
+            user = new User
+            {
+                Id = Guid.NewGuid(),
+                FirstName = googleUser.FirstName,
+                LastName = googleUser.LastName,
+                Email = normalizedEmail,
+                PasswordHash = null,
+                GoogleId = googleUser.Subject,
+                Role = UserRole.User,
+                CreatedAtUtc = now
+            };
+
+            db.Users.Add(user);
+        }
+        else if (user.GoogleId is null)
+        {
+            user.GoogleId = googleUser.Subject;
+        }
+        else if (user.GoogleId != googleUser.Subject)
+        {
+            return (null, ["Ця пошта вже прив'язана до іншого Google-акаунта."], StatusCodes.Status409Conflict);
+        }
+
         var refreshLifetime = TimeSpan.FromDays(request.RememberMe ? RememberMeRefreshDays : DefaultRefreshDays);
         var (rawRefreshToken, refreshEntity) = CreateRefreshTokenEntity(user.Id, now, refreshLifetime);
         db.RefreshTokens.Add(refreshEntity);
@@ -111,7 +175,7 @@ public sealed class AuthService(
 
         if (storedToken is null)
             return (null, ["Недійсний refresh-токен."], StatusCodes.Status401Unauthorized);
-        
+
         if (storedToken.RevokedAtUtc is not null)
         {
             var activeUserTokens = await db.RefreshTokens
@@ -139,7 +203,7 @@ public sealed class AuthService(
             await db.SaveChangesAsync(ct);
             return (null, [$"Акаунт заблоковано. Причина: {user?.BanReason ?? "не вказана"}"], StatusCodes.Status403Forbidden);
         }
-        
+
         var lifetime = storedToken.ExpiresAtUtc - storedToken.CreatedAtUtc;
         if (lifetime <= TimeSpan.Zero)
             lifetime = TimeSpan.FromDays(DefaultRefreshDays);
@@ -239,7 +303,7 @@ public sealed class AuthService(
             new(ClaimTypes.NameIdentifier, user.Id.ToString()),
             new(JwtRegisteredClaimNames.Sub, user.Id.ToString()),
             new(ClaimTypes.Email, user.Email),
-            new(ClaimTypes.Name, $"{user.FirstName} {user.LastName}"),
+            new(ClaimTypes.Name, $"{user.FirstName} {user.LastName}".Trim()),
             new(ClaimTypes.Role, user.Role.ToString())
         };
 

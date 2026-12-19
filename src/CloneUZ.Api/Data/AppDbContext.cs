@@ -33,6 +33,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             user.Property(u => u.FirstName).HasMaxLength(100);
             user.Property(u => u.LastName).HasMaxLength(100);
             user.Property(u => u.Email).HasMaxLength(255);
+            user.HasIndex(u => u.GoogleId).IsUnique();
+            user.Property(u => u.GoogleId).HasMaxLength(128);
         });
 
         modelBuilder.Entity<RefreshToken>(rt =>
