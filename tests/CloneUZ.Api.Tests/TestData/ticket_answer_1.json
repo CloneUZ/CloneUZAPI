@@ -1,0 +1,108 @@
+[
+  {
+    "customTicketId": "33b8ff72-0049-4505-9e09-8a574330c9cf",
+    "routesIds": [
+      "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"
+    ],
+    "trainsId": [
+      "22222222-bbbb-2222-bbbb-222222222222"
+    ],
+    "routesOrigin": [
+      {
+        "name": "028К Київ-Пас — Чоп",
+        "sations": [
+          {
+            "stationOrder": 1,
+            "arrivalTime": "22:10:00",
+            "departTime": "22:10:00",
+            "station": {
+              "name": "Київ-Пасажирський",
+              "city": "Київ"
+            }
+          },
+          {
+            "stationOrder": 2,
+            "arrivalTime": "00:10:00",
+            "departTime": "00:12:00",
+            "station": {
+              "name": "Бердичів",
+              "city": "Бердичів"
+            }
+          },
+          {
+            "stationOrder": 3,
+            "arrivalTime": "04:30:00",
+            "departTime": "05:00:00",
+            "station": {
+              "name": "Львів",
+              "city": "Львів"
+            }
+          },
+          {
+            "stationOrder": 4,
+            "arrivalTime": "08:30:00",
+            "departTime": "08:35:00",
+            "station": {
+              "name": "Мукачево",
+              "city": "Мукачево"
+            }
+          },
+          {
+            "stationOrder": 5,
+            "arrivalTime": "09:30:00",
+            "departTime": "09:30:00",
+            "station": {
+              "name": "Чоп",
+              "city": "Чоп"
+            }
+          }
+        ]
+      }
+    ],
+    "stationsTransfer": null,
+    "routesClientOrder": [
+      {
+        "name": "028К Київ-Пас — Чоп",
+        "sations": [
+          {
+            "stationOrder": 1,
+            "arrivalTime": "22:10:00",
+            "departTime": "22:10:00",
+            "station": {
+              "name": "Київ-Пасажирський",
+              "city": "Київ"
+            }
+          },
+          {
+            "stationOrder": 2,
+            "arrivalTime": "00:10:00",
+            "departTime": "00:12:00",
+            "station": {
+              "name": "Бердичів",
+              "city": "Бердичів"
+            }
+          },
+          {
+            "stationOrder": 3,
+            "arrivalTime": "04:30:00",
+            "departTime": "05:00:00",
+            "station": {
+              "name": "Львів",
+              "city": "Львів"
+            }
+          }
+        ]
+      }
+    ],
+    "number": 28,
+    "type": "Нічний швидкий",
+    "stationFromName": "Київ-Пасажирський",
+    "stationToName": "Львів",
+    "startedDate": "2026-11-21",
+    "endedDate": "2026-11-22",
+    "startedTime": "22:10:00",
+    "endedTime": "04:30:00",
+    "fullRouteTime": "06:20:00",
+    "price": 1.0108
+  }
+]

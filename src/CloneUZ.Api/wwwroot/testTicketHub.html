@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+    <meta charset="UTF-8" />
+    <title>SignalR Test</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/microsoft-signalr/8.0.7/signalr.min.js"></script>
+</head>
+<body>
+<input id="ticketId" placeholder="Встав Guid квитка" size="40" />
+<button onclick="join()">JoinTicket</button>
+<button onclick="leave()">LeaveTicket</button>
+<pre id="log"></pre>
+
+<script>
+    const log = (msg) => {
+        document.getElementById("log").textContent += msg + "\n";
+        console.log(msg);
+    };
+
+    const connection = new signalR.HubConnectionBuilder()
+        .withUrl("/hubs/ticket-draft-lock") // підстав свій порт і протокол
+        .withAutomaticReconnect()
+        .build();
+
+    connection.on("TicketCreated", (ticketId) => {
+        log("ПОДІЯ TicketCreated: " + ticketId);
+    });
+
+    connection.on("TicketDeleted", (ticketId) => {
+        log("ПОДІЯ TicketDeleted: " + ticketId);
+    });
+
+    connection.start()
+        .then(() => log("Підключено до хаба"))
+        .catch(err => log("Помилка підключення: " + err));
+
+    function join() {
+        const id = document.getElementById("ticketId").value.trim();
+        connection.invoke("JoinTicket", id)
+            .then(() => log("Увійшли в групу: " + id))
+            .catch(err => log("Помилка JoinTicket: " + err));
+    }
+
+    function leave() {
+        const id = document.getElementById("ticketId").value.trim();
+        connection.invoke("LeaveTicket", id)
+            .then(() => log("Вийшли з групи: " + id))
+            .catch(err => log("Помилка LeaveTicket: " + err));
+    }
+</script>
+</body>
+</html>
