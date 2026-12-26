@@ -10,7 +10,7 @@ public sealed class RouteStation
     public TimeOnly ArrivalTime { get; set; }
     public TimeOnly DepartTime { get; set; }
     public Guid RoutesId { get; set; }
-    public Route Routes { get; set; } =  new Route();
+    public Route Routes { get; set; } =  null!;
     [ForeignKey(nameof(StationCode))]
-    public Station Station { get; set; } =  new Station();
+    public Station Station { get; set; } =  null!;
 }

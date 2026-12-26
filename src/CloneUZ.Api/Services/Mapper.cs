@@ -44,7 +44,7 @@ public static class StationMapper
     public static StationDto ToDTO(this Station station)
     {
         return new StationDto(station.City,
-            station.Name);
+            station.Name,station.Code);
     }
 }
 
@@ -59,6 +59,7 @@ public static class TicketMapper
         var stations = ticket.TrainRun.Route.Sations.OrderBy(s=>s.StationOrder).ToList();
         return new TicketDto()
         {
+            Id = ticket.Id,
             From = ticket.From,
             To = ticket.To,
             
@@ -80,6 +81,8 @@ public static class TicketMapper
             EndDate = ticket.EndedDate,
             
             FullDuration = ticket.FullDuration,
+            
+            Price = ticket.Price,
             
             ExtraOffers = ticket.AdditionalOffers.Select(o=>o.Type).ToList(),
             QrTocken = ticket.QrToken ?? string.Empty

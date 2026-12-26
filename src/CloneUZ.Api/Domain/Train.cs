@@ -10,6 +10,6 @@ public sealed class Train
     public double AvgSpeed { get; set; }
     public double MoneyPerKiloMeter { get; set; }
 
-    public List<TrainRun> TrainsRun { get; set; } = new List<TrainRun>();
-    public List<Trip> Trips { get; set; } = new List<Trip>();
+    public List<TrainRun> TrainsRun { get; set; } = [];
+    public List<Trip> Trips { get; set; } = [];
 }

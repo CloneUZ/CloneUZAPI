@@ -2,7 +2,7 @@ namespace CloneUZ.Api.Domain;
 
 public sealed class Ticket
 {
-    public Guid Id { get; set; }
+    public Guid Id { get; set; } = Guid.NewGuid();
     // Посилання на рейс (таблиця руху потяга)
     // Reference to the TrainRun table
     public Guid TrainRunId { get; set; }

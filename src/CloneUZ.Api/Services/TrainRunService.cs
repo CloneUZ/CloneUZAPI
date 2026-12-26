@@ -1,6 +1,8 @@
 using System.Collections.ObjectModel;
+using CloneUZ.Api.Contracts.Common;
 using CloneUZ.Api.Contracts.Responses;
 using CloneUZ.Api.Data;
+using CloneUZ.Api.Domain;
 
 namespace CloneUZ.Api.Services;
 
@@ -9,8 +11,53 @@ public interface ITrainRunService
     public Task<ReadOnlyCollection<TicketsAnswer>> FindTickets(FindTicket request);
 }
 
-public sealed class TrainRunService(IRouteService _routeService,ITrainRunRepository _repository,ITicketDraftLockService _lockService):ITrainRunService
+public sealed class TrainRunService(IRouteService _routeService,ITrainRunRepository _repository,ITicketDraftLockService _lockService,IPriceService _priceService):ITrainRunService
 {
+    private bool MatchesStation(RouteStation station,RouteStationDto stationDto)
+    {
+        if(station.StationOrder != stationDto.StationOrder) return false;
+        if(station.ArrivalTime != stationDto.ArrivalTime) return false;
+        if(station.DepartTime != stationDto.DepartTime) return false;
+        
+        if(station.Station.Code != stationDto.Station.Code) return false;
+        return true;
+    }
+    private List<Guid> GetTripIdsInCustomRoute(RouteDto route, List<Trip> trips)
+    {
+        var tripsInRow = new List<Guid>();
+        var stations = route.Sations.OrderBy(s => s.StationOrder);
+        RouteStationDto? tempStation = null;
+        foreach (var station in stations)
+        {
+            if (tempStation == null)
+            {
+                tempStation = station;
+                continue;
+            }
+
+            foreach (var trip in trips)
+            {
+                if (!MatchesStation(trip.From, tempStation) || !MatchesStation(trip.To, station))
+                    continue;
+            
+                tripsInRow.Add(trip.Id);
+            }
+            tempStation =  station;
+        }
+        return tripsInRow;
+    }
+
+    private List<Guid> GetTripsInRoutes(ref List<RouteDto> routes, List<Trip> trips)
+    {
+        List<Guid> tripsIs = new List<Guid>();
+        foreach (var routeDto in routes)
+        {
+            var tripsIds = GetTripIdsInCustomRoute(routeDto, trips);
+            tripsIs.AddRange(tripsIds);
+        }
+        return tripsIs;
+    }
+
     public async Task<ReadOnlyCollection<TicketsAnswer>> FindTickets(FindTicket request)
     {
         var routes = await _routeService.GetFromTo(request.From, request.To,request.FullRouteTimeLimit,request.TimeStartLimits);
@@ -22,11 +69,14 @@ public sealed class TrainRunService(IRouteService _routeService,ITrainRunReposit
             if( train.Date != request.Date ) continue;
             if (request.TrainsType != null && request.TrainsType.Count > 0 && request.TrainsType.Contains(train.Train.Type) != true)continue;
             double killometrs = train.Train.AvgSpeed * route.FullDuration.TotalHours;
-            double price = killometrs * train.Train.MoneyPerKiloMeter;
+            decimal price = await _priceService.RoutePrice(train.Train.AvgSpeed,route.FullDuration.TotalHours,(decimal)train.Train.MoneyPerKiloMeter);
             if(request.PriceTo > 0 && price>request.PriceTo || price<request.PriceFrom) continue;
+            var customRoutesDTO = route.RoutesClientOrder.ListToDTO();
+            Guid ticketId = Guid.NewGuid();
+            await _priceService.AddPriceRedis(ticketId, price);
             var ticket = new TicketsAnswer()
             {
-                CustomTicketId = Guid.NewGuid(),
+                CustomTicketId = ticketId,
                 TrainsId = new List<Guid>(){train.TrainId },
                 RoutesIds = new List<Guid>(){route.RoutesOrigin[0].Id},
                 
@@ -40,7 +90,9 @@ public sealed class TrainRunService(IRouteService _routeService,ITrainRunReposit
                 
                 RoutesOrigin = route.RoutesOrigin.ListToDTO(),
                 StationsTransfer = null,
-                RoutesClientOrder = route.RoutesClientOrder.ListToDTO(),
+                RoutesClientOrder = customRoutesDTO,
+                
+                TripsId = GetTripsInRoutes(ref customRoutesDTO,train.Train.Trips),
                 
                 StationFromName = route.RoutesClientOrder[0].Sations.First().Station.Name,
                 StationToName = route.RoutesClientOrder[0].Sations.Last().Station.Name,

@@ -1,5 +1,4 @@
 using System.Security.Claims;
-using CloneUZ.Api.Contracts.Responses;
 using CloneUZ.Api.Services;
 using Microsoft.AspNetCore.Mvc;
 
@@ -8,12 +7,14 @@ namespace CloneUZ.Api.Controllers;
 [Route("api/tickets")]
 public sealed class TicketController(ITicketService service):ControllerBase
 {
-    [HttpPost("buy/{ticketId}")]
-    public async Task<IActionResult> BuyTicket([FromRoute]  Guid ticketId,CancellationToken ct)
+    [HttpPost("create/{ticketId}")]
+    public async Task<IActionResult> CreateTicket([FromRoute]  Guid ticketId,CancellationToken ct)
     {
         if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var userId))
             return Unauthorized();
-        return Ok(await service.BuyTickets(ticketId, userId,ct));
+        var result = await service.MakeTickets(ticketId, userId, ct);
+        if (result == null) return NotFound("Bad Id or Time was gone");
+        return Ok(result);
     }
 
     [HttpGet("asPDF/{ticketId}")]
@@ -39,5 +40,14 @@ public sealed class TicketController(ITicketService service):ControllerBase
         var druft = await service.GetTicketDruft(druftId);
         if (druft == null) return BadRequest("Bad Id or Time was gone");
         return Ok(druft);
+    }
+    [HttpGet("ticket/{ticketId}")]
+    public async Task<IActionResult> Ticket([FromRoute]Guid ticketId,CancellationToken ct)
+    {
+        if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var userId))
+            return Unauthorized();
+        var ticket = await service.GetTicket(ticketId, userId, ct);
+        if (ticket == null) return BadRequest("Bad Id or Time was gone");
+        return Ok(ticket);
     }
 }

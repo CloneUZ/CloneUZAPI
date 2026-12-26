@@ -37,6 +37,7 @@ builder.Services.AddScoped<ITrainRepository, TrainRepository>();
 builder.Services.AddScoped<IOffersService, OffersService>();
 
 builder.Services.AddScoped<IRouteService, RouteService>();
+builder.Services.AddScoped<IPriceService,PriceService>();
 builder.Services.AddScoped<IDatabase>(sp => sp.GetRequiredService<IConnectionMultiplexer>().GetDatabase());
 builder.Services.AddScoped<ICustomTicketsNotifier, CustomTicketsNotifier>();
 builder.Services.AddScoped<ITicketDraftLockService,TicketDraftLockService>();

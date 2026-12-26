@@ -9,6 +9,8 @@ public sealed record TicketDto
     public string From{get;init;} = string.Empty;
     public string To{get;init;} = string.Empty;
     
+    public decimal Price{get;init;}
+    
     // Початкова і кінцева станції на повному маршруті
     // First and last stations on the full route
     public string FromOrigin{get;init;} = string.Empty;

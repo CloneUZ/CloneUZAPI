@@ -8,16 +8,18 @@ namespace CloneUZ.Api.Data;
 /// </summary>
 public static class DevDataSeeder
 {
-    public static readonly Guid DemoTripId = Guid.Parse("f1000001-0000-0000-0000-000000000001");
+    public static readonly Guid DemoTripId = Guid.Parse("f1000004-0000-0000-0000-000000000004");
+    public static readonly Guid DemoTripId2 = Guid.Parse("f1000005-0000-0000-0000-000000000005");
 
     /// <summary>
     /// Маршрут из трёх участков; проданные места вагона 2 по участкам. В первом купе на весь маршрут свободно только место 1.
     /// </summary>
     private static readonly (Guid TripId, int[] SoldSeats)[] DemoRoute =
     [
-        (Guid.Parse("22222222-2222-2222-2222-222222222222"), [2]),
-        (Guid.Parse("33333333-3333-3333-3333-333333333333"), [2, 3]),
-        (Guid.Parse("44444444-4444-4444-4444-444444444444"), [2, 4]),
+        (Guid.Parse("f1000004-0000-0000-0000-000000000004"), [2]),
+        (Guid.Parse("f1000005-0000-0000-0000-000000000005"), [2, 3]),
+        (Guid.Parse("f1000008-0000-0000-0000-000000000008"), [2, 4]),
+        (Guid.Parse("f1000009-0000-0000-0000-000000000009"), [5, 6,7]),
     ];
 
     public static async Task SeedAsync(AppDbContext db)
@@ -25,6 +27,7 @@ public static class DevDataSeeder
         await SeedTripAsync(db, DemoTripId, []);
         foreach (var (tripId, soldSeats) in DemoRoute)
             await SeedTripAsync(db, tripId, soldSeats);
+        
     }
 
     private static async Task SeedTripAsync(AppDbContext db, Guid tripId, int[] soldInWagon2)

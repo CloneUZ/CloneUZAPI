@@ -6,6 +6,7 @@ public class AdditionalOffers
     public Guid? OriginOfferId { get; set; }
     public string Type { get; set; } = string.Empty;
     public  decimal Price { get; set; }
+    public bool IsBought { get; set; } = true;
     public Guid? ChoosedBy { get; set; }
-    public List<Guid> TripIds { get; set; } = new List<Guid>();
+    public List<Guid> TripIds { get; set; } = [];
 }

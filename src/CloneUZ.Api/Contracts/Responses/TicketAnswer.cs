@@ -5,12 +5,13 @@ namespace CloneUZ.Api.Contracts.Responses;
 public sealed record TicketsAnswer
 {
     public required Guid CustomTicketId { get; init; }
-    public IReadOnlyList<Guid> RoutesIds { get; init; } = new List<Guid>();
-    public IReadOnlyList<Guid> TrainsId { get; init; } =  new List<Guid>();
+    public IReadOnlyList<Guid> RoutesIds { get; init; } = [];
+    public IReadOnlyList<Guid> TrainsId { get; init; } =  [];
+    public IReadOnlyList<Guid> TripsId { get; init; } =  [];
     
-    public IReadOnlyList<RouteDto> RoutesOrigin { get; init; } =  new List<RouteDto>();
+    public IReadOnlyList<RouteDto> RoutesOrigin { get; init; } =  [];
     public IReadOnlyList<RouteStationDto>? StationsTransfer { get; init; }
-    public IReadOnlyList<RouteDto> RoutesClientOrder { get; init; } =  new List<RouteDto>();
+    public IReadOnlyList<RouteDto> RoutesClientOrder { get; init; } =  [];
     
     public int Number { get; init; }
     public string Type { get; init; } = string.Empty;
@@ -25,5 +26,5 @@ public sealed record TicketsAnswer
     public TimeOnly EndedTime { get; init; }
     
     public TimeSpan FullRouteTime  { get; init; }
-    public double Price { get; init; }
+    public decimal Price { get; init; }
 }

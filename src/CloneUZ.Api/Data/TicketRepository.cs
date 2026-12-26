@@ -36,7 +36,17 @@ public sealed class TicketRepository(AppDbContext db):ITicketRepository
     }
     public async Task<Ticket?> GetTicketById(Guid ticketId, CancellationToken ct)
     {
-        return await db.Tickets.FirstOrDefaultAsync(t => t.Id == ticketId,ct);
+        return await db.Tickets
+            .AsNoTracking()
+            .AsSplitQuery()
+            .Include(t => t.User)
+            .Include(t => t.AdditionalOffers)
+            .Include(t => t.TrainRun)
+            .ThenInclude(tr => tr.Train)
+            .Include(t => t.TrainRun)
+            .ThenInclude(tr => tr.Route)
+            .ThenInclude(r => r.Sations)
+            .ThenInclude(rs => rs.Station).FirstOrDefaultAsync(t => t.Id == ticketId,ct);
     }
 
     public async Task<List<Ticket>> GetTicketsByUserId(Guid userId, CancellationToken ct)

@@ -8,7 +8,7 @@ public sealed class Route
     [MaxLength(255)]
     public string Name { get; set; } = string.Empty;
 
-    public List<RouteStation> Sations { get; set; } = new List<RouteStation>();
+    public List<RouteStation> Sations { get; set; } = [];
 
-    public List<TrainRun> TrainRun { get; set; } = new List<TrainRun>();
+    public List<TrainRun> TrainRun { get; set; } = [];
 }

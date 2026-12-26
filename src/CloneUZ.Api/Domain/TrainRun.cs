@@ -9,7 +9,7 @@ public sealed class TrainRun
     public int DelayMinuts { get; set; }
     public string Status { get; set; } =  string.Empty;
     
-    public Train Train { get; set; } = new Train();
-    public Route Route { get; set; } =  new Route();
-    public List<Ticket> Tickets { get; set; } = new List<Ticket>();
+    public Train Train { get; set; } = null!;
+    public Route Route { get; set; } = null!;
+    public List<Ticket> Tickets { get; set; } =[];
 }

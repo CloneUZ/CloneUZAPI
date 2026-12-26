@@ -16,6 +16,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     public DbSet<Seat> Seats => Set<Seat>();
     public DbSet<TripWagon> TripWagons => Set<TripWagon>();
     public DbSet<User> Users => Set<User>();
+    public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
+    public DbSet<Payment> Payments => Set<Payment>();
     public DbSet<AdditionalOffers>  AdditionalOffers => Set<AdditionalOffers>();
     public DbSet<Trip> Trips => Set<Trip>();
     public DbSet<Ticket>  Tickets => Set<Ticket>();
@@ -68,12 +70,48 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             user.Property(u => u.FirstName).HasMaxLength(100);
             user.Property(u => u.LastName).HasMaxLength(100);
             user.Property(u => u.Email).HasMaxLength(255);
+            user.HasIndex(u => u.GoogleId).IsUnique();
+            user.Property(u => u.GoogleId).HasMaxLength(128);
+        });
+
+        modelBuilder.Entity<RefreshToken>(rt =>
+        {
+            rt.HasKey(x => x.Id);
+            rt.HasIndex(x => x.TokenHash).IsUnique();
+            rt.HasIndex(x => x.UserId);
+            rt.Property(x => x.TokenHash).HasMaxLength(128);
+            rt.Property(x => x.RevokedReason).HasMaxLength(200);
+            rt.Property(x => x.ReplacedByTokenHash).HasMaxLength(128);
+            rt.HasOne(x => x.User)
+                .WithMany()
+                .HasForeignKey(x => x.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<Payment>(payment =>
+        {
+            payment.HasKey(p => p.Id);
+            payment.HasIndex(p => p.TransactionId).IsUnique();
+            payment.HasIndex(p => p.UserId);
+            payment.Property(p => p.TransactionId).HasMaxLength(64);
+            payment.Property(p => p.RefundTransactionId).HasMaxLength(64);
+            payment.Property(p => p.Currency).HasMaxLength(10);
+            payment.Property(p => p.PaymentMethod).HasMaxLength(32);
+            payment.Property(p => p.MaskedCardNumber).HasMaxLength(32);
+            payment.Property(p => p.Amount).HasPrecision(18, 2);
         });
         modelBuilder.Entity<Ticket>(ticket =>
         {
+            ticket.Property(t => t.Id).ValueGeneratedOnAdd();
             ticket.HasKey(t => t.Id);
             ticket.HasIndex(t => new { t.UserId, t.Status });
             ticket.HasIndex(t => new { t.UserId, t.Id })
+                .HasFilter("\"Status\" = 'bought'");
+            
+            ticket.HasIndex(t => t.TrainRunId);
+            
+            ticket.HasIndex(t => new { t.UserId, t.Id })
+                .IncludeProperties(t => new { t.From, t.To, t.Price, t.EndedDate, t.FullDuration })
                 .HasFilter("\"Status\" = 'bought'");
         });
         modelBuilder.Entity<AdditionalOffers>(offer =>

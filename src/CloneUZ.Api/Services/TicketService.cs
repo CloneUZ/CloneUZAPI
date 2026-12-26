@@ -8,70 +8,14 @@ namespace CloneUZ.Api.Services;
 
 public interface ITicketService
 {
-   public Task<List<TicketDto>?> BuyTickets(Guid druftId, Guid userId, CancellationToken ct);
+   public Task<List<TicketDto>?> MakeTickets(Guid druftId, Guid userId, CancellationToken ct);
    public Task<byte[]> GetTicketPdf(Guid ticketId, Guid userId, CancellationToken ct);
    public Task<List<TicketDto>?> GetAllTicketsUserId(Guid userId, CancellationToken ct);
    public Task<TicketsAnswer?> GetTicketDruft(Guid druftId);
+   public Task<TicketDto?> GetTicket(Guid ticketId, Guid userId, CancellationToken ct);
 }
-public sealed class TicketService(ITicketRepository ticketRepository,ITicketDraftLockService draftService,ITrainRunRepository trainRunRepository,IAdditionalOffersRepository offersRepository,ISeatRepository seatRepository,ITrainRepository trainRepository):ITicketService
+public sealed class TicketService(ITicketRepository ticketRepository,ITicketDraftLockService draftService,ITrainRunRepository trainRunRepository,IAdditionalOffersRepository offersRepository,ISeatRepository seatRepository,IPriceService priceService):ITicketService
 {
-   private async Task<decimal> CountPrice(double routePrice, WagonType? wagonType, List<AdditionalOffers> additionoffers)
-   {
-      decimal totalPrice = (decimal)routePrice;
-      switch (wagonType)
-      {
-         case WagonType.Compartment:
-            totalPrice = totalPrice + 50;
-            break;
-         case WagonType.Platzkart:
-            totalPrice = (totalPrice + 50) * (decimal)1.1428;
-            break;
-         case WagonType.Lux:
-            totalPrice = (totalPrice + 50) * (decimal)3.5714;
-            break;
-      }
-      if (additionoffers.Count == 0) return totalPrice;
-      foreach (var offer in additionoffers)
-      {
-         totalPrice += offer.Price;
-      }
-      return totalPrice;
-
-   }
-   
-   private bool MatchesStation(RouteStation station,RouteStationDto stationDto)
-   {
-      if(station.StationOrder != stationDto.StationOrder) return false;
-      if(station.ArrivalTime != stationDto.ArrivalTime) return false;
-      if(station.DepartTime != stationDto.DepartTime) return false;
-      if(station.Station.Name != stationDto.Station.Name) return false;
-      return true;
-   }
-   private List<Guid> GetTripIdsInCustomRoute(ref RouteDto route, List<Trip> trips)
-   {
-      var tripsInRow = new List<Guid>();
-      var stations = route.Sations.OrderBy(s => s.StationOrder);
-      RouteStationDto? tempStation = null;
-      foreach (var station in stations)
-      {
-         if (tempStation == null)
-         {
-            tempStation = station;
-            continue;
-         }
-
-         foreach (var trip in trips)
-         {
-            if (!MatchesStation(trip.From, tempStation) || !MatchesStation(trip.To, station))
-               continue;
-            
-            tripsInRow.Add(trip.Id);
-         }
-         tempStation =  station;
-      }
-      return tripsInRow;
-   }
-
    private void DraftInfoAdd(TicketsAnswer druft, ref Ticket ticket)
    {
       ticket.From = druft.StationFromName;
@@ -81,7 +25,7 @@ public sealed class TicketService(ITicketRepository ticketRepository,ITicketDraf
       ticket.FullDuration = druft.FullRouteTime;
       
    }
-   private async Task SeatWagonInfoAdd(List<Guid> Trips,double druftPrice, Ticket ticket,CancellationToken ct)
+   private async Task SeatWagonInfoAdd(List<Guid> Trips, Ticket ticket,CancellationToken ct)
    {
       List<int> seatNumbers = new List<int>();
       List<int> wagonNumbers = new List<int>();
@@ -107,19 +51,17 @@ public sealed class TicketService(ITicketRepository ticketRepository,ITicketDraf
             
             if(wagonType == null) continue;
             wagonsTypes.Add(wagonType.Value.ToString());
-            ticket.Price += await CountPrice(druftPrice,wagonType,uniqueOffers);
+            await seatRepository.BuyASeatByIdUserID(seat.Id, ticket.UserId, ct);
          }
          
          ticket.SeatNumbers = seatNumbers.Distinct().ToList();
          ticket.WagonNumbers = wagonNumbers.Distinct().ToList();
          ticket.WagonsTypes = wagonsTypes.Distinct().ToList();
+
+         ticket.AdditionalOffers = uniqueOffers;
       }
-   }
-   private async Task<List<Guid>?> GetCustomTrips(Guid trainId, RouteDto route)
-   {
-      var train = await trainRepository.GetTrainById(trainId);
-      if(train == null) return null;
-      return GetTripIdsInCustomRoute(ref route,train.Trips);
+
+      await offersRepository.BuyOffersList(addition,ticket.UserId, ct);
    }
    
    private async Task<List<Ticket>?> CreateTicket(Guid druftId , Guid userId, CancellationToken ct)
@@ -136,6 +78,10 @@ public sealed class TicketService(ITicketRepository ticketRepository,ITicketDraf
          var ticket =  new Ticket();
          ticket.UserId = userId;
          ticket.Status = "Operate";
+
+         var price = await priceService.GetPriceFromRedis(druftId);
+         if (price == null) return null;
+         ticket.Price = price.Value;
          DraftInfoAdd(draft, ref ticket);
          
          
@@ -143,10 +89,10 @@ public sealed class TicketService(ITicketRepository ticketRepository,ITicketDraf
          if (trainRun == null) return null;
          ticket.TrainRunId = trainRun.Id;
 
-         var customTrips = await GetCustomTrips(trainRun.TrainId,draft.RoutesClientOrder[index]);
-         if(customTrips == null) return null;
+         var customTrips = draft.TripsId;
+         if(customTrips.Count == 0) return null;
          
-         await SeatWagonInfoAdd(customTrips, draft.Price, ticket, ct);
+         await SeatWagonInfoAdd((List<Guid>)customTrips, ticket, ct);
          tickets.Add(ticket);
          index++;
       }
@@ -163,7 +109,7 @@ public sealed class TicketService(ITicketRepository ticketRepository,ITicketDraf
       return true;
    }
 
-   private async Task<List<TicketDto>?> MakeTickets(Guid druftId, Guid userId, CancellationToken ct)
+   public async Task<List<TicketDto>?> MakeTickets(Guid druftId, Guid userId, CancellationToken ct)
    {
       var tickets = await CreateTicket(druftId, userId, ct);
       if(tickets == null) return null;
@@ -173,7 +119,10 @@ public sealed class TicketService(ITicketRepository ticketRepository,ITicketDraf
       if(tickets.Count != ids.Count) return null;
       foreach (var iteration in Enumerable.Range(0,tickets.Count))
       {
-         var ticketDto = tickets[index].ToDto();
+         var ticket = await ticketRepository.GetTicketById(ids[index], ct);
+         if(ticket == null) continue;
+         var ticketDto = ticket.ToDto();
+         ticket.QrToken = ticketDto.ToJson();
          if (!await AddToTicketQRtocken(ticketDto, ids[index]))
          {
             if (!await ticketRepository.RemoveTicketById(ids[index], ct))
@@ -185,21 +134,11 @@ public sealed class TicketService(ITicketRepository ticketRepository,ITicketDraf
             ids.Remove(ids[index]);
             continue;
          }
-         ticketDtos.Add(ticketDto);
+         ticketDtos.Add(ticket.ToDto());
          index++;
       }
 
       return ticketDtos;
-   }
-   private async Task<TicketDto> MakePurchase()
-   {
-      return new TicketDto();
-   }
-
-   public async Task<List<TicketDto>?> BuyTickets(Guid druftId, Guid userId,CancellationToken ct)
-   {
-      await MakePurchase();
-      return await MakeTickets(druftId, userId, ct);
    }
    
    public async Task<byte[]> GetTicketPdf(Guid ticketId, Guid userId,CancellationToken ct)
@@ -225,5 +164,12 @@ public sealed class TicketService(ITicketRepository ticketRepository,ITicketDraf
    public async Task<TicketsAnswer?> GetTicketDruft(Guid druftId)
    {
       return await draftService.GetTicketDraft(druftId);
+   }
+
+   public async Task<TicketDto?> GetTicket(Guid ticketId, Guid userId, CancellationToken ct)
+   {
+      var ticket = await ticketRepository.GetTicketByUserIdAndId(userId,ticketId, ct);
+      if (ticket == null) return null;
+      return ticket.ToDto();
    }
 }

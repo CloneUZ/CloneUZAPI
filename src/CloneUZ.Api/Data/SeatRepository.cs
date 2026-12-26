@@ -23,6 +23,7 @@ public interface ISeatRepository
     Task<int> ReleaseExpiredBatchAsync(DateTimeOffset now, int batchSize, CancellationToken ct);
 
     Task<List<Seat>> GetReservedSeatsByUserIdTripId(Guid userId,Guid tripId, CancellationToken ct);
+    public Task<bool> BuyASeatByIdUserID(int seatId, Guid userId, CancellationToken ct);
 }
 
 public sealed class SeatRepository(AppDbContext db) : ISeatRepository
@@ -111,5 +112,20 @@ public sealed class SeatRepository(AppDbContext db) : ISeatRepository
     public async Task<List<Seat>> GetReservedSeatsByUserIdTripId(Guid userId,Guid tripId, CancellationToken ct)
     {
         return await db.Seats.AsNoTracking().Where(s => s.Status == SeatStatus.Reserved && s.ReservedBy == userId&&s.TripId == tripId).ToListAsync(ct);
+    }
+    public async Task<bool> BuyASeatByIdUserID(int seatId,Guid userId,CancellationToken ct)
+    {
+        var now =  DateTimeOffset.UtcNow;
+        var seat = await db.Seats.FirstOrDefaultAsync(s => s.Id == seatId && s.Status == SeatStatus.Reserved && s.ReservedBy == userId && s.ReservedUntil > now,ct);
+        if (seat==null) return false;
+        seat.Sell(userId,now);
+        try
+        {
+            return await db.SaveChangesAsync(ct) > 0;
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            return false;
+        }
     }
 }

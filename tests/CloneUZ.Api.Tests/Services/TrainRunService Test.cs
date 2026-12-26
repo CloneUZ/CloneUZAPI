@@ -153,6 +153,7 @@ public class TrainRunServiceTest
     private readonly Mock<IRouteService> _routeService;
     private readonly Mock<ITrainRunRepository> _repository;
     private readonly Mock<ITicketDraftLockService> _lockService;
+    private readonly Mock<IPriceService> _priceService;
     
     private readonly TrainRunService _service;
 
@@ -161,7 +162,8 @@ public class TrainRunServiceTest
         _routeService = new Mock<IRouteService>();
         _repository = new Mock<ITrainRunRepository>();
         _lockService = new Mock<ITicketDraftLockService>();
-        _service = new TrainRunService(_routeService.Object, _repository.Object, _lockService.Object);
+        _priceService = new Mock<IPriceService>();
+        _service = new TrainRunService(_routeService.Object, _repository.Object, _lockService.Object,_priceService.Object);
     }
     
     [Theory]
@@ -182,6 +184,7 @@ public class TrainRunServiceTest
         _repository.Setup(rep => rep.GetTrainRunsBy(firstOriginId)).ReturnsAsync(trainsrun.First());
         _repository.Setup(rep => rep.GetTrainRunsBy(secondOriginId)).ReturnsAsync(trainsrun.Last());
         _lockService.Setup(s => s.CreateTicketNoNotifier(It.IsAny<TicketsAnswer>())).ReturnsAsync(true);
+        
 
         var result = await _service.FindTickets(request);
         
