@@ -23,6 +23,11 @@ public interface IAuthService
         Guid userId, UpdateProfileRequest request, CancellationToken ct);
     Task<(AuthResponse? Response, IReadOnlyList<string> Errors, int StatusCode)> ChangePasswordAsync(
         Guid userId, ChangePasswordRequest request, CancellationToken ct);
+    Task<(ForgotPasswordResponse? Response, IReadOnlyList<string> Errors, int StatusCode)> ForgotPasswordAsync(
+        ForgotPasswordRequest request, bool includeDevCode, CancellationToken ct);
+    Task<(bool Success, IReadOnlyList<string> Errors, int StatusCode)> ResetPasswordAsync(
+        ResetPasswordRequest request, CancellationToken ct);
+
 
 }
 
@@ -34,6 +39,8 @@ public sealed class AuthService(
 {
     private const int DefaultRefreshDays = 7;
     private const int RememberMeRefreshDays = 30;
+    private const int PasswordResetCodeMinutes = 15;
+    private const int MaxPasswordResetAttempts = 5;
 
     private readonly JwtOptions _jwt = jwtOptions.Value;
 
@@ -69,6 +76,8 @@ public sealed class AuthService(
         db.Users.Add(user);
 
         var refreshLifetime = TimeSpan.FromDays(DefaultRefreshDays);
+
+        
         
         var (rawRefreshToken, refreshEntity) = CreateRefreshTokenEntity(user.Id, now, refreshLifetime);
         db.RefreshTokens.Add(refreshEntity);
@@ -362,7 +371,108 @@ public sealed class AuthService(
 
     private static string? NormalizeOptional(string? value) =>
         string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+  public async Task<(ForgotPasswordResponse? Response, IReadOnlyList<string> Errors, int StatusCode)> ForgotPasswordAsync(
+        ForgotPasswordRequest request, bool includeDevCode, CancellationToken ct)
+    {
+        var validationErrors = AuthValidator.ValidateForgotPassword(request);
+        if (validationErrors.Count > 0)
+            return (null, validationErrors, StatusCodes.Status400BadRequest);
 
+        const string genericMessage = "Якщо акаунт із таким email існує, код для скидання пароля сформовано.";
+        var normalizedEmail = request.Email.Trim().ToLowerInvariant();
+        var user = await db.Users.FirstOrDefaultAsync(u => u.Email == normalizedEmail, ct);
+
+        if (user is null || user.IsBanned)
+            return (new ForgotPasswordResponse(genericMessage), [], StatusCodes.Status200OK);
+
+        var now = timeProvider.GetUtcNow().UtcDateTime;
+
+        var activeCodes = await db.PasswordResetTokens
+            .Where(t => t.UserId == user.Id && t.UsedAtUtc == null && t.RevokedAtUtc == null)
+            .ToListAsync(ct);
+
+        foreach (var existing in activeCodes)
+        {
+            existing.RevokedAtUtc = now;
+            existing.RevokedReason = "Superseded by new request";
+        }
+
+        var rawCode = RandomNumberGenerator.GetInt32(0, 1_000_000).ToString("D6");
+        var resetEntity = new PasswordResetToken
+        {
+            Id = Guid.NewGuid(),
+            UserId = user.Id,
+            CodeHash = BCrypt.Net.BCrypt.HashPassword(rawCode),
+            CreatedAtUtc = now,
+            ExpiresAtUtc = now.AddMinutes(PasswordResetCodeMinutes)
+        };
+
+        db.PasswordResetTokens.Add(resetEntity);
+        await db.SaveChangesAsync(ct);
+
+        return (new ForgotPasswordResponse(
+                Message: genericMessage,
+                DevResetCode: includeDevCode ? rawCode : null,
+                ExpiresAtUtc: includeDevCode ? resetEntity.ExpiresAtUtc : null),
+            [],
+            StatusCodes.Status200OK);
+    }
+
+    public async Task<(bool Success, IReadOnlyList<string> Errors, int StatusCode)> ResetPasswordAsync(
+        ResetPasswordRequest request, CancellationToken ct)
+    {
+        var validationErrors = AuthValidator.ValidateResetPassword(request);
+        if (validationErrors.Count > 0)
+            return (false, validationErrors, StatusCodes.Status400BadRequest);
+
+        var normalizedEmail = request.Email.Trim().ToLowerInvariant();
+        var code = request.Code.Trim();
+        var user = await db.Users.FirstOrDefaultAsync(u => u.Email == normalizedEmail, ct);
+
+        if (user is null)
+            return (false, ["Недійсний або прострочений код відновлення."], StatusCodes.Status400BadRequest);
+
+        if (user.IsBanned)
+            return (false, [$"Акаунт заблоковано. Причина: {user.BanReason ?? "не вказана"}"], StatusCodes.Status403Forbidden);
+
+        var now = timeProvider.GetUtcNow().UtcDateTime;
+        var activeToken = await db.PasswordResetTokens
+            .Where(t => t.UserId == user.Id && t.UsedAtUtc == null && t.RevokedAtUtc == null)
+            .OrderByDescending(t => t.CreatedAtUtc)
+            .FirstOrDefaultAsync(ct);
+
+        if (activeToken is null || activeToken.ExpiresAtUtc <= now)
+            return (false, ["Недійсний або прострочений код відновлення."], StatusCodes.Status400BadRequest);
+
+        if (!BCrypt.Net.BCrypt.Verify(code, activeToken.CodeHash))
+        {
+            activeToken.FailedAttempts++;
+            if (activeToken.FailedAttempts >= MaxPasswordResetAttempts)
+            {
+                activeToken.RevokedAtUtc = now;
+                activeToken.RevokedReason = "Too many failed attempts";
+            }
+
+            await db.SaveChangesAsync(ct);
+            return (false, ["Недійсний або прострочений код відновлення."], StatusCodes.Status400BadRequest);
+        }
+
+        activeToken.UsedAtUtc = now;
+        user.PasswordHash = BCrypt.Net.BCrypt.HashPassword(request.NewPassword);
+
+        var activeRefreshTokens = await db.RefreshTokens
+            .Where(rt => rt.UserId == user.Id && rt.RevokedAtUtc == null)
+            .ToListAsync(ct);
+
+        foreach (var token in activeRefreshTokens)
+        {
+            token.RevokedAtUtc = now;
+            token.RevokedReason = "Password reset";
+        }
+
+        await db.SaveChangesAsync(ct);
+        return (true, [], StatusCodes.Status200OK);
+    }
 
     private static (string RawToken, RefreshToken Entity) CreateRefreshTokenEntity(
         Guid userId, DateTime now, TimeSpan lifetime)

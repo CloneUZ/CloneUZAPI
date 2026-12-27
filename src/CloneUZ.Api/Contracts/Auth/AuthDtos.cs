@@ -65,3 +65,15 @@ public sealed record UserProfileResponse(
     DateTime CreatedAtUtc,
     bool HasPassword,
     bool IsGoogleLinked);
+    
+public sealed record ForgotPasswordRequest(string Email);
+
+public sealed record ForgotPasswordResponse(
+    string Message,
+    string? DevResetCode = null,
+    DateTime? ExpiresAtUtc = null);
+
+public sealed record ResetPasswordRequest(
+    string Email,
+    string Code,
+    string NewPassword);

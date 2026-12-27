@@ -486,6 +486,179 @@ public sealed class AuthServiceTests : IDisposable
         Assert.True(BCrypt.Net.BCrypt.Verify("MyNewPass1!", saved.PasswordHash));
         Assert.Equal("sub-google-setpw", saved.GoogleId);
     }
+    
+        [Fact]
+    public async Task ForgotPasswordAsync_ExistingUser_StoresHashedCodeAndHidesCodeOutsideDev()
+    {
+        var user = new User
+        {
+            Id = Guid.NewGuid(),
+            FirstName = "Ірина",
+            LastName = "Коваль",
+            Email = "iryna@example.com",
+            PasswordHash = BCrypt.Net.BCrypt.HashPassword("OldPass123"),
+            CreatedAtUtc = Now.UtcDateTime
+        };
+        _db.Users.Add(user);
+        await _db.SaveChangesAsync();
+
+        var (devResp, devErrors, devStatus) = await _sut.ForgotPasswordAsync(
+            new ForgotPasswordRequest("Iryna@Example.com"), includeDevCode: true, CancellationToken.None);
+
+        Assert.Equal(StatusCodes.Status200OK, devStatus);
+        Assert.Empty(devErrors);
+        Assert.NotNull(devResp?.DevResetCode);
+        Assert.Equal(6, devResp.DevResetCode!.Length);
+        Assert.Equal(Now.UtcDateTime.AddMinutes(15), devResp.ExpiresAtUtc);
+
+        var stored = await _db.PasswordResetTokens.SingleAsync();
+        Assert.NotEqual(devResp.DevResetCode, stored.CodeHash);
+        Assert.True(BCrypt.Net.BCrypt.Verify(devResp.DevResetCode, stored.CodeHash));
+
+        var (prodResp, prodErrors, prodStatus) = await _sut.ForgotPasswordAsync(
+            new ForgotPasswordRequest("iryna@example.com"), includeDevCode: false, CancellationToken.None);
+
+        Assert.Equal(StatusCodes.Status200OK, prodStatus);
+        Assert.Empty(prodErrors);
+        Assert.Null(prodResp?.DevResetCode);
+        Assert.Null(prodResp?.ExpiresAtUtc);
+
+        var tokens = await _db.PasswordResetTokens.OrderBy(t => t.CreatedAtUtc).ToListAsync();
+        Assert.Equal(2, tokens.Count);
+        Assert.NotNull(tokens[0].RevokedAtUtc);
+        Assert.Null(tokens[1].RevokedAtUtc);
+    }
+
+    [Fact]
+    public async Task ForgotPasswordAsync_UnknownEmail_ReturnsGeneric200WithoutToken()
+    {
+        var (response, errors, statusCode) = await _sut.ForgotPasswordAsync(
+            new ForgotPasswordRequest("missing@example.com"), includeDevCode: true, CancellationToken.None);
+
+        Assert.Equal(StatusCodes.Status200OK, statusCode);
+        Assert.Empty(errors);
+        Assert.NotNull(response);
+        Assert.Null(response.DevResetCode);
+        Assert.Empty(await _db.PasswordResetTokens.ToListAsync());
+    }
+
+    [Fact]
+    public async Task ResetPasswordAsync_ValidCode_UpdatesPasswordMarksUsedAndRevokesRefreshTokens()
+    {
+        var user = new User
+        {
+            Id = Guid.NewGuid(),
+            FirstName = "Тарас",
+            LastName = "Мельник",
+            Email = "taras@example.com",
+            PasswordHash = BCrypt.Net.BCrypt.HashPassword("OldPass123"),
+            CreatedAtUtc = Now.UtcDateTime
+        };
+        _db.Users.Add(user);
+        _db.RefreshTokens.Add(new RefreshToken
+        {
+            Id = Guid.NewGuid(),
+            UserId = user.Id,
+            TokenHash = "active-refresh-hash",
+            CreatedAtUtc = Now.UtcDateTime,
+            ExpiresAtUtc = Now.UtcDateTime.AddDays(7)
+        });
+        await _db.SaveChangesAsync();
+
+        var (forgotResp, _, _) = await _sut.ForgotPasswordAsync(
+            new ForgotPasswordRequest("taras@example.com"), includeDevCode: true, CancellationToken.None);
+
+        var (success, errors, statusCode) = await _sut.ResetPasswordAsync(
+            new ResetPasswordRequest("taras@example.com", forgotResp!.DevResetCode!, "NewStrongPass456"),
+            CancellationToken.None);
+
+        Assert.True(success);
+        Assert.Empty(errors);
+        Assert.Equal(StatusCodes.Status200OK, statusCode);
+
+        var updatedUser = await _db.Users.SingleAsync();
+        Assert.True(BCrypt.Net.BCrypt.Verify("NewStrongPass456", updatedUser.PasswordHash));
+
+        var usedToken = await _db.PasswordResetTokens.SingleAsync();
+        Assert.NotNull(usedToken.UsedAtUtc);
+
+        var refresh = await _db.RefreshTokens.SingleAsync();
+        Assert.NotNull(refresh.RevokedAtUtc);
+        Assert.Equal("Password reset", refresh.RevokedReason);
+    }
+
+    [Fact]
+    public async Task ResetPasswordAsync_WrongCodeFiveTimes_RevokesToken()
+    {
+        var user = new User
+        {
+            Id = Guid.NewGuid(),
+            FirstName = "Олег",
+            LastName = "Савчук",
+            Email = "oleh@example.com",
+            PasswordHash = BCrypt.Net.BCrypt.HashPassword("OldPass123"),
+            CreatedAtUtc = Now.UtcDateTime
+        };
+        _db.Users.Add(user);
+        await _db.SaveChangesAsync();
+
+        var (forgotResp, _, _) = await _sut.ForgotPasswordAsync(
+            new ForgotPasswordRequest("oleh@example.com"), includeDevCode: true, CancellationToken.None);
+        var correctCode = forgotResp!.DevResetCode!;
+        var wrongCode = correctCode == "000000" ? "111111" : "000000";
+
+        for (var i = 0; i < 5; i++)
+        {
+            var (ok, _, code) = await _sut.ResetPasswordAsync(
+                new ResetPasswordRequest("oleh@example.com", wrongCode, "NewPass123"),
+                CancellationToken.None);
+            Assert.False(ok);
+            Assert.Equal(StatusCodes.Status400BadRequest, code);
+        }
+
+        var token = await _db.PasswordResetTokens.SingleAsync();
+        Assert.Equal(5, token.FailedAttempts);
+        Assert.NotNull(token.RevokedAtUtc);
+
+        var (afterLockout, _, lockoutStatus) = await _sut.ResetPasswordAsync(
+            new ResetPasswordRequest("oleh@example.com", correctCode, "NewPass123"),
+            CancellationToken.None);
+        Assert.False(afterLockout);
+        Assert.Equal(StatusCodes.Status400BadRequest, lockoutStatus);
+    }
+
+    [Fact]
+    public async Task ResetPasswordAsync_ExpiredCode_Returns400AndKeepsOldPassword()
+    {
+        var user = new User
+        {
+            Id = Guid.NewGuid(),
+            FirstName = "Анна",
+            LastName = "Бондар",
+            Email = "anna@example.com",
+            PasswordHash = BCrypt.Net.BCrypt.HashPassword("OldPass123"),
+            CreatedAtUtc = Now.UtcDateTime
+        };
+        _db.Users.Add(user);
+        await _db.SaveChangesAsync();
+
+        var (forgotResp, _, _) = await _sut.ForgotPasswordAsync(
+            new ForgotPasswordRequest("anna@example.com"), includeDevCode: true, CancellationToken.None);
+
+        _timeProvider.Advance(TimeSpan.FromMinutes(16));
+
+        var (success, errors, statusCode) = await _sut.ResetPasswordAsync(
+            new ResetPasswordRequest("anna@example.com", forgotResp!.DevResetCode!, "NewPass123"),
+            CancellationToken.None);
+
+        Assert.False(success);
+        Assert.Equal(StatusCodes.Status400BadRequest, statusCode);
+        Assert.Single(errors);
+
+        var savedUser = await _db.Users.SingleAsync();
+        Assert.True(BCrypt.Net.BCrypt.Verify("OldPass123", savedUser.PasswordHash));
+    }
+
 
 
     private sealed class FakeGoogleTokenValidator : IGoogleTokenValidator

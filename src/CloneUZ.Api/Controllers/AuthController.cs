@@ -11,7 +11,7 @@ namespace CloneUZ.Api.Controllers;
 
 [ApiController]
 [Route("api/auth")]
-public sealed class AuthController(IAuthService authService, AppDbContext db) : ControllerBase
+public sealed class AuthController(IAuthService authService, AppDbContext db, IWebHostEnvironment env) : ControllerBase
 {
     private const string RefreshCookieName = "refreshToken";
 
@@ -142,6 +142,31 @@ public sealed class AuthController(IAuthService authService, AppDbContext db) : 
 
         return Ok(response);
     }
+    
+    [AllowAnonymous]
+    [HttpPost("forgot-password")]
+    public async Task<IActionResult> ForgotPassword([FromBody] ForgotPasswordRequest request, CancellationToken ct)
+    {
+        var (response, errors, statusCode) = await authService.ForgotPasswordAsync(
+            request, env.IsDevelopment(), ct);
+        if (errors.Count > 0)
+            return StatusCode(statusCode, new { errors });
+
+        return Ok(response);
+    }
+
+    [AllowAnonymous]
+    [HttpPost("reset-password")]
+    public async Task<IActionResult> ResetPassword([FromBody] ResetPasswordRequest request, CancellationToken ct)
+    {
+        var (_, errors, statusCode) = await authService.ResetPasswordAsync(request, ct);
+        if (errors.Count > 0)
+            return StatusCode(statusCode, new { errors });
+
+        ClearRefreshTokenCookie();
+        return Ok(new { message = "Пароль успішно скинуто. Увійдіть із новим паролем." });
+    }
+
 
     
     [AllowAnonymous]
