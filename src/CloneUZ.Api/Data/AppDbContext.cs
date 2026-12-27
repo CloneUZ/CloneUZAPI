@@ -9,6 +9,10 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     public DbSet<TripWagon> TripWagons => Set<TripWagon>();
     public DbSet<User> Users => Set<User>();
     public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
+    
+    public DbSet<PasswordResetToken> PasswordResetTokens => Set<PasswordResetToken>();
+
+    
     public DbSet<Payment> Payments => Set<Payment>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
@@ -63,5 +67,18 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             payment.Property(p => p.MaskedCardNumber).HasMaxLength(32);
             payment.Property(p => p.Amount).HasPrecision(18, 2);
         });
+        modelBuilder.Entity<PasswordResetToken>(prt =>
+        {
+            prt.HasKey(x => x.Id);
+            prt.HasIndex(x => x.UserId);
+            prt.HasIndex(x => new { x.UserId, x.UsedAtUtc, x.RevokedAtUtc });
+            prt.Property(x => x.CodeHash).HasMaxLength(128);
+            prt.Property(x => x.RevokedReason).HasMaxLength(200);
+            prt.HasOne(x => x.User)
+                .WithMany()
+                .HasForeignKey(x => x.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
     }
 }
