@@ -5,7 +5,11 @@ namespace CloneUZ.Api.Data.Migrations;
 
 public static class DevTicketDataSeeder
 {
-    public static async Task SeedAsync(AppDbContext db)
+    public static async Task SeedAsync(
+        AppDbContext db,
+        DateOnly? startDate = null,
+        string timeZoneId = "Europe/Kyiv",
+        int extraDaysHorizon = 0)
     {
         const string baseSql = """
             INSERT INTO public."Stations" ("Code", "Name", "City", "Latitude", "Longitude") VALUES
@@ -39,17 +43,6 @@ public static class DevTicketDataSeeder
             ('44444444-dddd-4444-dddd-444444444444', 92, 'Нічний швидкий', 74.5, 0.0019)
             ON CONFLICT ("Id") DO NOTHING;
 
-            INSERT INTO public."TrainRuns" ("Id", "TrainId", "RouteId", "Date", "DelayMinuts", "Status") VALUES
-            ('e1000001-0000-0000-0000-000000000001', '11111111-aaaa-1111-aaaa-111111111111', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', '2026-11-21', 0, 'За розкладом'),
-            ('e1000002-0000-0000-0000-000000000002', '11111111-aaaa-1111-aaaa-111111111111', 'cccccccc-cccc-cccc-cccc-cccccccccccc', '2026-11-23', 5, 'Затримується'),
-            ('e1000003-0000-0000-0000-000000000003', '22222222-bbbb-2222-bbbb-222222222222', 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', '2026-11-21', 0, 'За розкладом'),
-            ('e1000004-0000-0000-0000-000000000004', '22222222-bbbb-2222-bbbb-222222222222', 'dddddddd-dddd-dddd-dddd-dddddddddddd', '2026-11-22', 0, 'За розкладом'),
-            ('e1000005-0000-0000-0000-000000000005', '33333333-cccc-3333-cccc-333333333333', 'cccccccc-cccc-cccc-cccc-cccccccccccc', '2026-11-21', 12, 'Затримується'),
-            ('e1000006-0000-0000-0000-000000000006', '33333333-cccc-3333-cccc-333333333333', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', '2026-11-24', 0, 'За розкладом'),
-            ('e1000007-0000-0000-0000-000000000007', '44444444-dddd-4444-dddd-444444444444', 'dddddddd-dddd-dddd-dddd-dddddddddddd', '2026-11-21', 0, 'За розкладом'),
-            ('e1000008-0000-0000-0000-000000000008', '44444444-dddd-4444-dddd-444444444444', 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', '2026-11-25', 0, 'Заплановано')
-            ON CONFLICT ("Id") DO NOTHING;
-
             INSERT INTO public."RouteStations" ("Id", "StationCode", "StationOrder", "ArrivalTime", "DepartTime", "RoutesId") VALUES
             ('782a90d5-83b2-4c90-be02-0e9a2d4f5948', 2218200, 8, '08:30:00', '08:30:00', 'cccccccc-cccc-cccc-cccc-cccccccccccc'),
             ('b4f1f3fe-9bf9-4809-ac27-165091b5e674', 2218100, 3, '06:10:00', '06:12:00', 'dddddddd-dddd-dddd-dddd-dddddddddddd'),
@@ -78,16 +71,48 @@ public static class DevTicketDataSeeder
             ON CONFLICT ("Id") DO NOTHING;
 
             INSERT INTO public."Trips" ("Id", "TrainId", "FromId", "ToId") VALUES
-            ('f1000001-0000-0000-0000-000000000001', '22222222-bbbb-2222-bbbb-222222222222', 'f573c717-4ab4-4ff7-b93b-bd4f219c79d9', '7f7c3dc4-9fa5-4bf5-b179-f9f3f412bb2b'), -- Заглушка
-            ('f1000004-0000-0000-0000-000000000004', '22222222-bbbb-2222-bbbb-222222222222', 'f573c717-4ab4-4ff7-b93b-bd4f219c79d9', '7f7c3dc4-9fa5-4bf5-b179-f9f3f412bb2b'), -- Київ-Пасажирський (1) -> Бердичів (2)
-            ('f1000005-0000-0000-0000-000000000005', '22222222-bbbb-2222-bbbb-222222222222', '7f7c3dc4-9fa5-4bf5-b179-f9f3f412bb2b', '13727868-c0e2-4bb1-a68d-60a5481b2453'), -- Бердичів (2) -> Львів (3)
-            ('f1000008-0000-0000-0000-000000000008', '22222222-bbbb-2222-bbbb-222222222222', '13727868-c0e2-4bb1-a68d-60a5481b2453', '4d88627a-8358-4cff-9e90-5e43fea29676'), -- Львів (3) -> Мукачево (4)
-            ('f1000009-0000-0000-0000-000000000009', '22222222-bbbb-2222-bbbb-222222222222', '4d88627a-8358-4cff-9e90-5e43fea29676', 'cefa5018-d61e-4460-b06c-382e187cec85')  -- Мукачево (4) -> Чоп (5)
+            ('f1000004-0000-0000-0000-000000000004', '22222222-bbbb-2222-bbbb-222222222222', 'f573c717-4ab4-4ff7-b93b-bd4f219c79d9', '7f7c3dc4-9fa5-4bf5-b179-f9f3f412bb2b'),
+            ('f1000005-0000-0000-0000-000000000005', '22222222-bbbb-2222-bbbb-222222222222', '7f7c3dc4-9fa5-4bf5-b179-f9f3f412bb2b', '13727868-c0e2-4bb1-a68d-60a5481b2453'),
+            ('f1000008-0000-0000-0000-000000000008', '22222222-bbbb-2222-bbbb-222222222222', '13727868-c0e2-4bb1-a68d-60a5481b2453', '4d88627a-8358-4cff-9e90-5e43fea29676'),
+            ('f1000009-0000-0000-0000-000000000009', '22222222-bbbb-2222-bbbb-222222222222', '4d88627a-8358-4cff-9e90-5e43fea29676', 'cefa5018-d61e-4460-b06c-382e187cec85')
             ON CONFLICT ("Id") DO NOTHING;
-
             """;
 
         await db.Database.ExecuteSqlRawAsync(baseSql);
+
+        var today = startDate ?? GetLocalToday(timeZoneId);
+
+        const string trainRunsSql = """
+            INSERT INTO public."TrainRuns" ("Id", "TrainId", "RouteId", "Date", "DelayMinuts", "Status") VALUES
+            ('e1000001-0000-0000-0000-000000000001', '11111111-aaaa-1111-aaaa-111111111111', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', @d0, 0, 'За розкладом'),
+            ('e1000002-0000-0000-0000-000000000002', '11111111-aaaa-1111-aaaa-111111111111', 'cccccccc-cccc-cccc-cccc-cccccccccccc', @d2, 5, 'Затримується'),
+            ('e1000003-0000-0000-0000-000000000003', '22222222-bbbb-2222-bbbb-222222222222', 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', @d0, 0, 'За розкладом'),
+            ('e1000004-0000-0000-0000-000000000004', '22222222-bbbb-2222-bbbb-222222222222', 'dddddddd-dddd-dddd-dddd-dddddddddddd', @d1, 0, 'За розкладом'),
+            ('e1000005-0000-0000-0000-000000000005', '33333333-cccc-3333-cccc-333333333333', 'cccccccc-cccc-cccc-cccc-cccccccccccc', @d0, 12, 'Затримується'),
+            ('e1000006-0000-0000-0000-000000000006', '33333333-cccc-3333-cccc-333333333333', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', @d3, 0, 'За розкладом'),
+            ('e1000007-0000-0000-0000-000000000007', '44444444-dddd-4444-dddd-444444444444', 'dddddddd-dddd-dddd-dddd-dddddddddddd', @d0, 0, 'За розкладом'),
+            ('e1000008-0000-0000-0000-000000000008', '44444444-dddd-4444-dddd-444444444444', 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', @d4, 0, 'Заплановано')
+            ON CONFLICT ("Id") DO UPDATE SET
+                "Date" = EXCLUDED."Date",
+                "DelayMinuts" = EXCLUDED."DelayMinuts",
+                "Status" = EXCLUDED."Status";
+            """;
+
+        var runParams = new[]
+        {
+            new NpgsqlParameter("d0", today),
+            new NpgsqlParameter("d1", today.AddDays(1)),
+            new NpgsqlParameter("d2", today.AddDays(2)),
+            new NpgsqlParameter("d3", today.AddDays(3)),
+            new NpgsqlParameter("d4", today.AddDays(4)),
+        };
+
+        await db.Database.ExecuteSqlRawAsync(trainRunsSql, runParams);
+
+        if (extraDaysHorizon > 0)
+        {
+            await SeedRollingRunsAsync(db, today, extraDaysHorizon);
+        }
 
         const string offersSql = """
             INSERT INTO public."AdditionalOffers" ("Id", "OriginOfferId", "Type", "Price", "ChoosedBy", "TripIds") VALUES
@@ -98,5 +123,67 @@ public static class DevTicketDataSeeder
 
         var emptyTripsParam = new NpgsqlParameter("emptyTrips", Array.Empty<Guid>());
         await db.Database.ExecuteSqlRawAsync(offersSql, emptyTripsParam);
+    }
+
+    private static DateOnly GetLocalToday(string timeZoneId)
+    {
+        try
+        {
+            var tz = TimeZoneInfo.FindSystemTimeZoneById(timeZoneId);
+            var localNow = TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, tz);
+            return DateOnly.FromDateTime(localNow);
+        }
+        catch (TimeZoneNotFoundException)
+        {
+            return DateOnly.FromDateTime(DateTime.Now);
+        }
+    }
+
+    private static async Task SeedRollingRunsAsync(AppDbContext db, DateOnly today, int days)
+    {
+        var routeIds = new[]
+        {
+            Guid.Parse("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"),
+            Guid.Parse("bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"),
+            Guid.Parse("cccccccc-cccc-cccc-cccc-cccccccccccc"),
+            Guid.Parse("dddddddd-dddd-dddd-dddd-dddddddddddd"),
+        };
+
+        var trainIds = new[]
+        {
+            Guid.Parse("11111111-aaaa-1111-aaaa-111111111111"),
+            Guid.Parse("22222222-bbbb-2222-bbbb-222222222222"),
+            Guid.Parse("33333333-cccc-3333-cccc-333333333333"),
+            Guid.Parse("44444444-dddd-4444-dddd-444444444444"),
+        };
+
+        for (var offset = 0; offset < days; offset++)
+        {
+            var date = today.AddDays(offset);
+            var routeId = routeIds[offset % routeIds.Length];
+            var trainId = trainIds[offset % trainIds.Length];
+
+            // Детермінований GUID на день, щоб перезапуск оновлював ті самі тестові рейси
+            var bytes = new byte[16];
+            BitConverter.GetBytes(0xE2000000).CopyTo(bytes, 0);
+            BitConverter.GetBytes(offset).CopyTo(bytes, 12);
+            var runId = new Guid(bytes);
+
+            const string sql = """
+                INSERT INTO public."TrainRuns" ("Id", "TrainId", "RouteId", "Date", "DelayMinuts", "Status")
+                VALUES (@id, @trainId, @routeId, @date, 0, 'За розкладом')
+                ON CONFLICT ("Id") DO UPDATE SET
+                    "Date" = EXCLUDED."Date",
+                    "TrainId" = EXCLUDED."TrainId",
+                    "RouteId" = EXCLUDED."RouteId";
+                """;
+
+            await db.Database.ExecuteSqlRawAsync(
+                sql,
+                new NpgsqlParameter("id", runId),
+                new NpgsqlParameter("trainId", trainId),
+                new NpgsqlParameter("routeId", routeId),
+                new NpgsqlParameter("date", date));
+        }
     }
 }

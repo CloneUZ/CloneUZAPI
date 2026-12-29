@@ -1,8 +1,10 @@
+using System.Net;
 using System.Text.Json;
 using CloneUZ.Api.Contracts.Common;
 using CloneUZ.Api.Contracts.Responses;
 using CloneUZ.Api.Data;
 using CloneUZ.Api.Domain;
+//using Microsoft.Playwright;
 
 namespace CloneUZ.Api.Services;
 
@@ -41,7 +43,7 @@ public sealed class TicketService(ITicketRepository ticketRepository,ITicketDraf
       
       foreach (var trip in Trips)
       {
-         var seats = await seatRepository.GetReservedSeatsByUserIdTripId(ticket.UserId,trip,ct);
+         var seats = await seatRepository.GetSoldedSeatsByUserIdTripId(ticket.UserId,trip,ct);
          foreach (var seat in seats)
          {
             seatNumbers.Add(seat.SeatNumber);
@@ -51,7 +53,6 @@ public sealed class TicketService(ITicketRepository ticketRepository,ITicketDraf
             
             if(wagonType == null) continue;
             wagonsTypes.Add(wagonType.Value.ToString());
-            await seatRepository.BuyASeatByIdUserID(seat.Id, ticket.UserId, ct);
          }
          
          ticket.SeatNumbers = seatNumbers.Distinct().ToList();
@@ -141,12 +142,60 @@ public sealed class TicketService(ITicketRepository ticketRepository,ITicketDraf
       return ticketDtos;
    }
    
-   public async Task<byte[]> GetTicketPdf(Guid ticketId, Guid userId,CancellationToken ct)
-   {
-      var ticket = await ticketRepository.GetTicketByUserIdAndId(userId, ticketId,ct);
-      
-      return new byte[66];
-   }
+   public async Task<byte[]> GetTicketPdf(Guid ticketId, Guid userId, CancellationToken ct)
+{
+    /*var ticket = await ticketRepository.GetTicketByUserIdAndId(userId, ticketId, ct);
+    if (ticket == null) return [];
+
+    var dto = ticket.ToDto();
+    var templatePath = Path.Combine(env.ContentRootPath, "Templates", "TicketPdf.html");
+    if (!File.Exists(templatePath))
+        throw new FileNotFoundException("Ticket PDF template not found.", templatePath);
+
+    var html = await File.ReadAllTextAsync(templatePath, ct);
+
+    var passenger = $"{dto.FirstName} {dto.LastName}".Trim();
+    var wagons = dto.WagonNumbers.Count > 0
+        ? string.Join(", ", dto.WagonNumbers.Distinct().Select(w => w.ToString("00")))
+        : "—";
+    var seats = dto.Seats.Count > 0
+        ? string.Join(", ", dto.Seats)
+        : "—";
+
+    html = html
+        .Replace("{{TicketCode}}", WebUtility.HtmlEncode(dto.Id))
+        .Replace("{{From}}", WebUtility.HtmlEncode(dto.From))
+        .Replace("{{To}}", WebUtility.HtmlEncode(dto.To))
+        .Replace("{{FromOrigin}}", WebUtility.HtmlEncode(dto.FromOrigin))
+        .Replace("{{ToOrigin}}", WebUtility.HtmlEncode(dto.ToOrigin))
+        .Replace("{{StartTime}}", WebUtility.HtmlEncode(dto.StartTime))
+        .Replace("{{EndTime}}", WebUtility.HtmlEncode(dto.EndTime))
+        .Replace("{{StartDate}}", WebUtility.HtmlEncode(dto.StartDate))
+        .Replace("{{EndDate}}", WebUtility.HtmlEncode(dto.EndDate))
+        .Replace("{{FullDuration}}", WebUtility.HtmlEncode(dto.FullDuration))
+        .Replace("{{Passenger}}", WebUtility.HtmlEncode(passenger))
+        .Replace("{{Price}}", ticket.Price.ToString("0.##"))
+        .Replace("{{TrainNumber}}", dto.TrainNumber.ToString())
+        .Replace("{{Wagons}}", WebUtility.HtmlEncode(wagons))
+        .Replace("{{Seats}}", WebUtility.HtmlEncode(seats))
+        .Replace("{{QrSvg}}", string.Empty);
+
+    var page = await browser.NewPageAsync();
+    try
+    {
+        await page.SetContentAsync(html, new PageSetContentOptions { WaitUntil = WaitUntilState.Load });
+        return await page.PdfAsync(new PagePdfOptions
+        {
+            Format = "A4",
+            PrintBackground = true
+        });
+    }
+    finally
+    {
+        await page.CloseAsync();
+    }*/
+    return new byte[66];
+}
 
    public async Task<List<TicketDto>?> GetAllTicketsUserId(Guid userId, CancellationToken ct)
    {

@@ -13,7 +13,7 @@ public interface IPriceService
     public Task<decimal> RoutePrice(double avgSpeed, double hours, decimal pricePerKilometer);
     //public Task<decimal> WagonsPrice(Guid druftId, Guid tripId, int wagonNumber, CancellationToken ct);
     public Task<decimal> PlusWagonsPrice(Guid druftId, Guid tripId, int wagonNumber, CancellationToken ct);
-    public Task<decimal> MinusWagonsPrice(Guid druftId, Guid tripId, int wagonNumber, CancellationToken ct);
+    public Task<decimal?> MinusWagonsPrice(Guid druftId, Guid tripId, int wagonNumber, CancellationToken ct);
     public Task<IReadOnlyDictionary<string, decimal>?> GetWagonsPrices(Guid druftId);
     public Task<decimal> PlusOfferPrice(Guid druftId,Guid userId, AdditionalOffers offer);
     public Task<decimal> MinusOfferPrice(Guid druftId, Guid userId, AdditionalOffers offer);
@@ -33,6 +33,8 @@ public sealed class PriceService(IDatabase _database,ISeatRepository seatReposit
     {
         PropertyNameCaseInsensitive = true
     };
+    private static decimal RoundPrice(decimal value) =>
+        Math.Round(value, 2, MidpointRounding.AwayFromZero);
     private async Task<bool> UpdatePriceRedis(Guid druftId,PriceObject priceObject)
     {
         string key =  redisKey+druftId;
@@ -57,7 +59,7 @@ public sealed class PriceService(IDatabase _database,ISeatRepository seatReposit
                 price = (price + PlatzkartPrice) * Lux;
                 break;
         }
-        return price;
+        return RoundPrice(price);
     }
     
     public async Task AddPriceRedis(Guid druftId, decimal price)
@@ -124,7 +126,7 @@ public sealed class PriceService(IDatabase _database,ISeatRepository seatReposit
     {
         double killometrs = avgSpeed * hours;
         decimal price = pricePerKilometer * (decimal)killometrs + PlatzkartPrice;
-        return price;
+        return RoundPrice(price);
     }
 
     public async Task<decimal> PlusWagonsPrice(Guid druftId ,Guid tripId,int wagonNumber,CancellationToken ct)
@@ -143,27 +145,39 @@ public sealed class PriceService(IDatabase _database,ISeatRepository seatReposit
         {
             price -= PlatzkartPrice;
         }
-        
+
+        price = RoundPrice(price);
         wagonsList.Add(wagonNumber);
         var result = await UpdatePriceRedis(druftId,new PriceObject { Price = price+priceObject.ExtaraPrice , WagonType = wagonType.Value,OriginPrice = priceObject.OriginPrice,RouteWithWagonPrice = price,ExtaraPrice = priceObject.ExtaraPrice,LastWagonNumbers =  wagonsList}); 
         if(result == false) return 0;
         return price+priceObject.ExtaraPrice;
     }
-    public async Task<decimal> MinusWagonsPrice(Guid druftId ,Guid tripId,int wagonNumber,CancellationToken ct)
+    public async Task<decimal?> MinusWagonsPrice(Guid druftId ,Guid tripId,int wagonNumber,CancellationToken ct)
     {
         var priceObject = await GetInfoFromRedis(druftId);
-        if(priceObject == null) return 0;
+        if(priceObject == null) return null;
 
         var wagonType = await seatRepository.GetWagonTypeAsync(tripId,wagonNumber,ct);
-        if (wagonType == null) return 0;
+        if (wagonType == null) return null;
         
         var wagonsList = priceObject.LastWagonNumbers?.ToList() ?? [];
-        if (!wagonsList.Contains(wagonNumber)) return 0;
-        
-        decimal price = Math.Max(priceObject.OriginPrice, priceObject.RouteWithWagonPrice - CountWagonPrice(priceObject.OriginPrice, wagonType.Value));
+        if (!wagonsList.Contains(wagonNumber)) return null;
+
+        decimal price;
         wagonsList.Remove(wagonNumber);
-        var result = await UpdatePriceRedis(druftId,new PriceObject { Price = price+priceObject.ExtaraPrice , WagonType = wagonType.Value,OriginPrice = priceObject.OriginPrice,RouteWithWagonPrice = price,ExtaraPrice = priceObject.ExtaraPrice,LastWagonNumbers = wagonsList}); 
-        if(result == false) return 0;
+        if (wagonsList.Count == 0)
+        {
+            price = 0;
+        }
+        else
+        {
+            decimal wagonCost = CountWagonPrice(priceObject.OriginPrice, wagonType.Value);
+            price = priceObject.RouteWithWagonPrice - wagonCost;
+            if (price < 0) price = 0;
+        }
+        price = RoundPrice(price);
+        var result = await UpdatePriceRedis(druftId,new PriceObject { Price = price+priceObject.ExtaraPrice, WagonType = wagonType.Value,OriginPrice = priceObject.OriginPrice,RouteWithWagonPrice = price,ExtaraPrice = priceObject.ExtaraPrice,LastWagonNumbers = wagonsList}); 
+        if(result == false) return null;
         return price+priceObject.ExtaraPrice;
     }
     public async Task<decimal> PlusOfferPrice(Guid druftId,Guid userId,AdditionalOffers offer)

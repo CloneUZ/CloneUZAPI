@@ -10,10 +10,12 @@ public class FindTicketsController:ControllerBase
 {
     private readonly ITrainRunService  _service;
     private readonly ITicketDraftLockService _lockService;
-    public FindTicketsController(ITrainRunService service,ITicketDraftLockService lockService)
+    private readonly IStationService _stationService;
+    public FindTicketsController(ITrainRunService service,ITicketDraftLockService lockService,IStationService stationService)
     {
         _service = service;
         _lockService = lockService;
+        _stationService = stationService;
     }
     [HttpPost ("search")]
     public async Task<IActionResult> FindTickets( [FromBody] FindTicket request)
@@ -22,12 +24,11 @@ public class FindTicketsController:ControllerBase
         return Ok( await _service.FindTickets(request));
     }
 
-    [HttpGet("get/draft/{druftId:guid}")]
-    public async Task<IActionResult> GetDruft([FromRoute] Guid druftId)
+    [HttpGet("/stations")]
+    public async Task<IActionResult> FindStations([FromQuery] string? name, [FromQuery] string? city,[FromQuery] int? code)
     {
-        if (druftId == Guid.Empty) return BadRequest("We got bad Id");
-        var result = await _lockService.GetTicketDraft(druftId);
-        if (result == null) return NotFound("draft not found");
+       var result =await _stationService.GetStations(name, city, code);
+       if (result.Count == 0) return NotFound("not found");
         return Ok(result);
     }
 }

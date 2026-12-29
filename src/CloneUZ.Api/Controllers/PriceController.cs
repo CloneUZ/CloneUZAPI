@@ -35,7 +35,7 @@ public sealed class PriceController(IPriceService service):ControllerBase
     public async Task<IActionResult> CanselWagon([FromBody] SelectedWagonPrice request,CancellationToken ct)
     {
         var result = await service.MinusWagonsPrice(request.DraftId,request.TripId,request.WagonNumber,ct);
-        if (result==0)return NotFound("not found");
-        return Ok(result);
+        if (result==null)return NotFound("not found");
+        return Ok(result.Value);
     }
 }

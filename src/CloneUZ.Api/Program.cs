@@ -29,6 +29,8 @@ builder.Services.AddSingleton<ISeatLockService, RedisSeatLockService>();
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddScoped<IRouteRepository, RouteRepository>();
 builder.Services.AddScoped<ITrainRunRepository, TrainRunRepository>();
+builder.Services.AddScoped<IStationRepository,StationRepository>();
+builder.Services.AddScoped<IStationService,StationService>();
 
 builder.Services.AddScoped<ITicketRepository,TicketRepository>();
 builder.Services.AddScoped<IAdditionalOffersRepository, AdditionalOffersRepository>();

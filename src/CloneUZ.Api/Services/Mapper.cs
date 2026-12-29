@@ -46,6 +46,16 @@ public static class StationMapper
         return new StationDto(station.City,
             station.Name,station.Code);
     }
+
+    public static List<StationDto> ListToDTO(this List<Station> stations)
+    {
+        var newList =  new List<StationDto>();
+        foreach (var station in stations)
+        {
+            newList.Add(station.ToDTO());
+        }
+        return newList;
+    }
 }
 
 public static class TicketMapper

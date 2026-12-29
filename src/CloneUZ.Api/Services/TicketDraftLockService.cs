@@ -16,7 +16,7 @@ public interface ITicketDraftLockService
 public sealed class TicketDraftLockService(ICustomTicketsNotifier _notifier,IDatabase _database):ITicketDraftLockService
 {
     //45 min
-    private static readonly TimeSpan DraftTTL = TimeSpan.FromMinutes(5);
+    private static readonly TimeSpan DraftTTL = TimeSpan.FromMinutes(45);
 
     private bool ValidateTicket(TicketsAnswer? ticket)
     {
